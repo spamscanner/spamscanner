@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {Buffer} from 'node:buffer';
 import {readFileSync} from 'node:fs';
+import process from 'node:process';
 import {describe, it} from 'node:test';
 import {deflateSync} from 'node:zlib';
 import SpamScanner from '../src/index.js';
@@ -199,26 +200,38 @@ describe('images', () => {
 	});
 
 	it('reads no image bigger than its pixels allow, nor one that inflates past its size, in no time', () => {
-		const start = cpuTime();
+		// (the images are made before the time is taken, so the time is the
+		//  reader's: these tests take a second or two to make a PNG of six
+		//  megapixels, and the reader a fraction of a millisecond to turn it
+		//  down)
 		const huge = encodePng({width: 3000, height: 2000, gray: new Uint8Array(6_000_000).fill(255)});
-		assert.equal(decodeImage(huge), null);
-		assert.equal(decodeImage(encodePng(image), {maxPixels: 100}), null);
-		const bomb = Buffer.from(encodePng(image));
-		const idat = bomb.indexOf('IDAT');
-		const inflated = Buffer.concat([bomb.subarray(0, idat - 4), Buffer.alloc(4), Buffer.from('IDAT'), deflateSync(Buffer.alloc(50_000_000)), Buffer.alloc(4), bomb.subarray(bomb.indexOf('IEND') - 4)]);
+		const small = encodePng(image);
+		const idat = small.indexOf('IDAT');
+		const inflated = Buffer.concat([small.subarray(0, idat - 4), Buffer.alloc(4), Buffer.from('IDAT'), deflateSync(Buffer.alloc(50_000_000)), Buffer.alloc(4), small.subarray(small.indexOf('IEND') - 4)]);
 		inflated.writeUInt32BE(inflated.indexOf('IEND') - idat - 8, idat - 4);
-		assert.equal(decodeImage(inflated), null);
-		const gif = encodeGif(image);
-		const wide = Buffer.from(gif);
+		const wide = Buffer.from(encodeGif(image));
 		wide.writeUInt16LE(5000, 6);
 		wide.writeUInt16LE(5000, 8);
-		assert.equal(decodeImage(wide), null);
 		const jpeg = Buffer.from(fixture('color.jpg'));
 		const frame = jpeg.indexOf(Buffer.from([0xFF, 0xC0]));
 		jpeg.writeUInt16BE(5000, frame + 5);
 		jpeg.writeUInt16BE(5000, frame + 7);
-		assert.equal(decodeImage(jpeg), null);
-		assert.ok(cpuTime() - start < 2000);
+		// (each result is compared with null itself: to report an image that
+		//  is not null, assert.equal writes out its every pixel, and runs out
+		//  of memory on these)
+		const start = cpuTime();
+		assert.ok(decodeImage(huge) === null);
+		assert.ok(decodeImage(small, {maxPixels: 100}) === null);
+		const held = process.memoryUsage().arrayBuffers;
+		assert.ok(decodeImage(inflated) === null);
+		const inflatedTo = process.memoryUsage().arrayBuffers - held;
+		assert.ok(decodeImage(wide) === null);
+		assert.ok(decodeImage(jpeg) === null);
+		const spent = cpuTime() - start;
+		assert.ok(spent < 500, `${spent} ms`);
+		// (nor did it inflate the 50 MB to turn them down: the process would
+		//  hold them still)
+		assert.ok(inflatedTo < 10_000_000, `${inflatedTo} bytes`);
 		assert.ok(MAX_PIXELS >= 1500 * 1500);
 	});
 
