@@ -648,7 +648,7 @@ describe('carriedLinkHosts on every shape of input', () => {
 		assert.deepEqual(deceptive(await scanner.scan(preview, {session, authentication: false, phishing: {authenticatedSender: 'yes'}})).length, 3);
 	});
 
-	it('does not count a known sender\'s own domain as a malicious one when it passes DMARC', async () => {
+	it('does not count a domain a known sender links to as a malicious one when it passes DMARC', async () => {
 		const names = result => result.tests.map(test => test.name);
 		const scanner = new SpamScanner({classifier: false, dns: {resolve4: async (name, servers) => (name.startsWith('clicks.') && servers !== CLOUDFLARE_PLAIN ? ['0.0.0.0'] : ['192.0.2.1'])}});
 		const raw = (host = 'clicks.exchange.example') => message({from: 'news@mail.exchange.example', subject: 'This week', html: `<p><a href="https://${host}/c/1">Read more</a></p>`});
@@ -657,12 +657,23 @@ describe('carriedLinkHosts on every shape of input', () => {
 		assert.ok(!names(await scanner.scan(raw(), {...passed, ...known})).includes('MALICIOUS_DOMAIN'));
 		// (found all the same)
 		assert.deepEqual((await scanner.scan(raw(), {...passed, ...known})).results.phishing.map(item => item.type), ['malicious_domain']);
-		// (not without DMARC, when it is not known, or anyone else's domain)
+		// (nor a partner's, as a shop's mail links to its click tracking, when
+		//  the sender signed the message itself)
+		const signed = {authenticationResults: {...passed.authenticationResults, dkim: {results: [{signingDomain: 'exchange.example', status: {result: 'pass', aligned: 'exchange.example'}}]}}};
+		assert.ok(!names(await scanner.scan(raw('clicks.tracker.example'), {...signed, ...known})).includes('MALICIOUS_DOMAIN'));
+		// (but it counts in mail that passes DMARC by SPF alone, as a site's
+		//  service sends what its users write)
+		assert.ok(names(await scanner.scan(raw('clicks.tracker.example'), {...passed, ...known})).includes('MALICIOUS_DOMAIN'));
+		// (not without DMARC, or when it is not known)
 		assert.ok(names(await scanner.scan(raw(), known)).includes('MALICIOUS_DOMAIN'));
 		assert.ok(names(await scanner.scan(raw(), {authenticationResults: {dmarc: {status: {result: 'fail'}, domain: 'exchange.example', policy: 'reject'}}, ...known})).includes('MALICIOUS_DOMAIN'));
 		assert.ok(names(await scanner.scan(raw(), passed)).includes('MALICIOUS_DOMAIN'));
 		assert.ok(names(await scanner.scan(raw(), {...passed, phishing: {knownSenders: ['other.example']}})).includes('MALICIOUS_DOMAIN'));
-		assert.ok(names(await scanner.scan(raw('clicks.tracker.example'), {...passed, ...known})).includes('MALICIOUS_DOMAIN'));
+		assert.ok(names(await scanner.scan(raw('clicks.tracker.example'), passed)).includes('MALICIOUS_DOMAIN'));
+		assert.ok(names(await scanner.scan(raw('clicks.tracker.example'), {authenticationResults: {dmarc: {status: {result: 'fail'}, domain: 'exchange.example', policy: 'reject'}}, ...known})).includes('MALICIOUS_DOMAIN'));
+		// (nor a provider of mailboxes, whose domain is anyone's)
+		const mailbox = message({from: 'someone@gmail.com', subject: 'This week', html: '<p><a href="https://clicks.tracker.example/c/1">Read more</a></p>'});
+		assert.ok(names(await scanner.scan(mailbox, {authenticationResults: {dmarc: {status: {result: 'pass'}, domain: 'gmail.com'}}, phishing: {knownSenders: ['gmail.com']}})).includes('MALICIOUS_DOMAIN'));
 	});
 
 	it('reads each document an iframe or data: URL holds once, so repeating one does not use up the documents read', () => {

@@ -102,14 +102,15 @@ const POST_COMPOUND = /post-\p{L}/u;
 //  "hmrc.gov.uk", "ird.govt.nz", "incometax.gov.in")
 const GOVERNMENT = /\.go(?:b|v|vt)?\.[a-z]{2}$|\.gov$/;
 
-const AMAZON = ['amazon', 'amazonaws', 'amazonses', 'amazonpay', 'amazonbusiness', 'aws', 'audible', 'primevideo', 'asurion'];
+// (Belgium's "com.be" is no suffix of its own, so Amazon's domain there is listed)
+const AMAZON = ['amazon', 'amazon.com.be', 'amazonaws', 'amazonses', 'amazonpay', 'amazonbusiness', 'aws', 'audible', 'primevideo', 'asurion'];
 const MICROSOFT = ['microsoft', 'microsoftonline', 'microsoft365', 'microsoftstore', 'microsoftemail', 'microsoftstoreemail', 'microsoftrewards', 'office', 'office365', 'outlook', 'live', 'hotmail', 'msn', 'skype', 'xbox', 'sharepoint', 'sharepointonline', 'onmicrosoft', 'azure', 'bing', 'powerapps'];
 const ALIBABA = ['alibaba', 'alibaba-inc', 'alibabacloud', 'alibabagroup', 'aliyun', 'aliexpress', 'alipay', 'taobao', 'tmall', '1688'];
 const DHL = ['dhl', 'dhlparcel', 'dhlecommerce', 'dhlecs', 'dhl-news', 'dpdhl', 'deutschepost'];
 const DPD = ['dpd', 'dpdgroup', 'dpdlocal', 'dpdpredict', 'geopost', 'chronopost', 'seur', 'brt'];
 const LA_POSTE = ['laposte', 'colissimo', 'chronopost', 'labanquepostale', 'notif-colissimo-laposte.info'];
 const ROYAL_MAIL = ['royalmail', 'royalmailgroup', 'parcelforce'];
-const INTUIT = ['intuit', 'quickbooks', 'turbotax'];
+const INTUIT = ['intuit', 'quickbooks', 'turbotax', 'tsheets.com'];
 const NATWEST = ['natwest', 'natwestgroup', 'natwestmarkets', 'natwestinternational', 'rbs', 'ulsterbank'];
 const WESTPAC = ['westpac', 'westpacgroup', 'stgeorge', 'bankofmelbourne', 'banksa'];
 const UNICREDIT = ['unicredit', 'unicreditgroup', 'unicreditbulbank', 'hypovereinsbank', 'bankaustria', 'zaba.hr'];
@@ -125,9 +126,9 @@ const SANTANDER = ['santander', 'bancosantander', 'santanderbank', 'santandercon
 const MERCADO_LIBRE = ['mercadolibre', 'mercadolivre', 'mercadopago', 'mercadoenvios', 'mercadoshops'];
 const SMBC = ['smbc', 'smbc-card', 'smbcnikko', 'smbcgroup', 'smbc-comics', 'smbctb', 'smbc-fs', 'smfg', 'vpass.ne.jp'];
 const MUFG = ['mufg', 'mufgbank', 'kabu.com'];
-const RAKUTEN = ['rakuten', 'rakuten-bank', 'rakuten-card', 'rakuten-sec', 'rakutenkobo', 'kobo', 'viber', /^rakuten-[a-z\d]+\.(?:co\.jp|net|com)$/];
-const KDDI = ['kddi', 'au.com', 'auone.jp', 'jibunbank', 'kddi-fs'];
-const DOCOMO = ['docomo', 'nttdocomo', 'd-card.jp', 'ntt.com'];
+const RAKUTEN = ['rakuten', 'rakuten-bank', 'rakuten-card', 'rakuten-sec', 'rakutenkobo', 'kobo', 'viber', 'rebates.jp', /^rakuten-[a-z\d]+\.(?:co\.jp|net|com)$/];
+const KDDI = ['kddi', 'au.com', 'auone.jp', 'jibunbank', 'kddi-fs', 'wowma.jp'];
+const DOCOMO = ['docomo', 'nttdocomo', 'd-card.jp', 'ntt.com', 'netbk.co.jp'];
 const SOFTBANK = ['softbank', 'ymobile'];
 const TENCENT = ['tencent', 'tencentcloud', 'qq', 'wechat', 'weixin', 'tenpay', 'wechatpay'];
 const KAKAO = ['kakao', 'kakaocorp', 'kakaobank', 'kakaopay', 'kakaoenterprise', 'daum.net', 'hanmail.net'];
@@ -135,13 +136,19 @@ const SBERBANK = ['sberbank', 'sber', 'sbrf', 'sberbank-ast'];
 const SAFARICOM = ['safaricom', 'vodacom', 'vodafone'];
 const INTERAC = ['interac', 'scotiabank', 'rbc', 'rbcroyalbank', 'td', 'bmo', 'cibc', 'desjardins', 'tangerine', 'simplii', 'nbc.ca', 'bnc.ca', 'atb', 'eqbank', 'laurentianbank', 'vancity', 'meridiancu', 'coastcapitalsavings', 'servus', 'central1'];
 const SBI = ['sbi', 'sbi.bank.in', 'onlinesbi', 'sbicard', 'sbisec', 'sbigroup', 'netbk', 'sbishinseibank'];
+// (Interac sends its notice of an e-Transfer under the name of the bank the
+//  money comes from or goes to: "Scotiabank" from an address at interac.ca)
+const E_TRANSFER = 'interac.ca';
 const CANADA = ['canada.ca', 'gc.ca'];
 
 // (a name that says the brand's word of something else names no brand: the
 //  department of Santander and its universities, the Amazon rainforest, an
-//  outlook on something as a magazine or a report is named, an adobe house)
+//  outlook on something as a magazine or a report is named, an adobe house,
+//  the shoes of Xero Shoes; and a domain a brand's service is run on for it
+//  is its own: "PayPal PCI Compliance" from paypal.managepci.com, "au PAY
+//  Market" from wowma.jp, Docomo's bank from netbk.co.jp)
 const BRANDS = [
-	[['paypal', 'ペイパル'], ['paypal', 'paypal-communication.com', 'paypal-communications.com', 'paypal-community.com', 'paypal-prepaid.com', 'paypalobjects.com', 'synchrony', 'synchronybank', 'xoom']],
+	[['paypal', 'ペイパル'], ['paypal', 'managepci.com', 'paypal-communication.com', 'paypal-communications.com', 'paypal-community.com', 'paypal-prepaid.com', 'paypalobjects.com', 'synchrony', 'synchronybank', 'xoom']],
 	['apple', ['apple', 'icloud', 'itunes', 'me.com'], APPLE],
 	['icloud', ['apple', 'icloud', 'itunes', 'me.com']],
 	['itunes', ['apple', 'icloud', 'itunes', 'me.com']],
@@ -179,7 +186,8 @@ const BRANDS = [
 	[['irs', 'internal revenue service'], ['irs']],
 	[['hmrc', 'hm revenue'], ['hmrc', 'gov.uk']],
 	['royal mail', ROYAL_MAIL],
-	['la poste', LA_POSTE],
+	// (the Swiss post's name in French too)
+	['la poste', [...LA_POSTE, 'post.ch']],
 	[['sparkasse', 'sparkassen'], ['sparkasse', /^(?:sparkasse|kreissparkasse|stadtsparkasse|ksk)-[a-z\d-]+\.(?:de|at)$/]],
 	['santander', SANTANDER, null, /\b(?:universi|escuela|general|gobernaci|alcald|ayuntamiento|departamento|puerto|norte de|de paula|racing)/],
 	[['hsbc', '滙豐', '匯豐', '汇丰'], ['hsbc', 'hsbcnet', 'hangseng']],
@@ -232,7 +240,7 @@ const BRANDS = [
 	['intuit', [...INTUIT, 'intuitdome'], null, /intuit dome/],
 	['quickbooks', INTUIT],
 	['turbotax', INTUIT],
-	['xero', ['xero']],
+	['xero', ['xero'], null, /xero shoes/],
 	['canva', ['canva']],
 	['dpd', DPD, null, null, true],
 	['gls', ['gls', 'gls-group', /^gls-[a-z-]+\.[a-z.]{2,6}$/], qualified('gls', 'pakete?|parcel|group|germany|italy|spain|hungary|express|delivery|zustellung|sendung|shipment|bank|versand|colis|paczka|csomag|logistics|kundenservice|paketshop|pakkeshop'), null, true],
@@ -249,7 +257,7 @@ const BRANDS = [
 	['citibank', ['citi', 'citibank', 'citicards', 'citigroup', 'citibankonline', 'banamex', 'citibanamex']],
 	['pnc', ['pnc', 'pncbank'], qualified('pnc', String.raw`bank|alerts?|online|financial|virtual\s+wallet`), null, true],
 	['truist', ['truist']],
-	[['td bank', 'td canada trust'], ['td', 'tdbank', 'tdcanadatrust', 'tdameritrade', 'tdnewissues']],
+	[['td bank', 'td canada trust'], ['td', 'tdbank', 'tdcanadatrust', 'tdameritrade', 'tdnewissues', E_TRANSFER]],
 	['navy federal', ['navyfederal']],
 	['usaa', ['usaa']],
 	['charles schwab', ['schwab', 'aboutschwab']],
@@ -257,13 +265,13 @@ const BRANDS = [
 	[['canada revenue agency', 'agence du revenu du canada', 'service canada'], CANADA],
 	[['canada post', 'postes canada'], ['canadapost', 'postescanada', 'canadapost-postescanada.ca'], null, POST_COMPOUND],
 	['interac', INTERAC],
-	['rbc', ['rbc', 'rbcroyalbank', 'royalbank', 'rbcwealthmanagement', 'rbccm', 'rbcinsurance'], qualified('rbc', String.raw`royal|bank|online|direct|rewards|insurance|wealth|dominion|capital|avion`), null, true],
-	['royal bank of canada', ['rbc', 'rbcroyalbank', 'royalbank']],
-	['scotiabank', ['scotiabank', 'scotiamail', 'scotiabankcolpatria'], null, /scotiabank (?:cent(?:er|re)|saddledome|place|theatre)/],
-	['bmo', ['bmo', 'bmoharris', 'bmoinvestorline'], qualified('bmo', 'bank|harris|financial|online|alerts?|mastercard|investorline|nesbitt'), null, true],
-	['bank of montreal', ['bmo', 'bmoharris']],
-	['cibc', ['cibc'], null, /cibc (?:run|square|theatre)/],
-	['desjardins', ['desjardins'], qualified('desjardins', 'bank|banque|caisses?|assurances?|insurance|group|groupe|online', String.raw`(?:caisses?|mouvement|services?|accès\s*d|acces\s*d)\s+desjardins|acc[eè]sd`)],
+	['rbc', ['rbc', 'rbcroyalbank', 'royalbank', 'rbcwealthmanagement', 'rbccm', 'rbcinsurance', E_TRANSFER], qualified('rbc', String.raw`royal|bank|online|direct|rewards|insurance|wealth|dominion|capital|avion`), null, true],
+	['royal bank of canada', ['rbc', 'rbcroyalbank', 'royalbank', E_TRANSFER]],
+	['scotiabank', ['scotiabank', 'scotiamail', 'scotiabankcolpatria', E_TRANSFER], null, /scotiabank (?:cent(?:er|re)|saddledome|place|theatre)/],
+	['bmo', ['bmo', 'bmoharris', 'bmoinvestorline', E_TRANSFER], qualified('bmo', 'bank|harris|financial|online|alerts?|mastercard|investorline|nesbitt'), null, true],
+	['bank of montreal', ['bmo', 'bmoharris', E_TRANSFER]],
+	['cibc', ['cibc', E_TRANSFER], null, /cibc (?:run|square|theatre)/],
+	['desjardins', ['desjardins', E_TRANSFER], qualified('desjardins', 'bank|banque|caisses?|assurances?|insurance|group|groupe|online', String.raw`(?:caisses?|mouvement|services?|accès\s*d|acces\s*d)\s+desjardins|acc[eè]sd`)],
 
 	// The United Kingdom and Ireland
 	['gov.uk', ['gov.uk', 'gov.scot', 'gov.wales', 'nhs.uk', 'nhs.net', 'police.uk', 'mod.uk', 'parliament.uk']],
@@ -651,7 +659,7 @@ const BRANDS = [
 	['state bank of india', SBI],
 	['hdfc bank', ['hdfcbank', 'hdfc', 'hdfc.bank.in', 'hdfcbank.bank.in']],
 	['icici bank', ['icicibank', 'icici.bank.in', 'icicibank.bank.in', 'icicidirect']],
-	['axis bank', ['axisbank', 'axis.bank.in', 'axisbank.bank.in']],
+	['axis bank', ['axisbank', 'axis.bank.in', 'axisbank.bank.in', 'axisbankmail.bank.in']],
 	[['kotak mahindra', 'kotak bank'], ['kotak', 'kotakbank', 'kotak.bank.in']],
 	['punjab national bank', ['pnbindia', 'pnb.bank.in']],
 	['bank of baroda', ['bankofbaroda', 'bankofbaroda.bank.in']],
@@ -783,7 +791,7 @@ const BRANDS = [
 	[['bank rakyat indonesia', 'bank bri', 'brimo'], ['bri']],
 	[['bank negara indonesia', 'bank bni'], ['bni']],
 	['bank syariah indonesia', ['bankbsi']],
-	[['gojek', 'gopay'], ['gojek', 'gopay', 'gotocompany', 'gotofinancial']],
+	[['gojek', 'gopay'], ['gojek', 'go-jek.com', 'gopay', 'gotocompany', 'gotofinancial']],
 	['tokopedia', ['tokopedia']],
 	['bukalapak', ['bukalapak']],
 	['pos indonesia', ['posindonesia']],

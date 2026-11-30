@@ -15,8 +15,9 @@ const xoConfig = [
 		},
 	},
 	{
-		// Hashing, the milter protocol, images and QR codes work on bits.
-		files: ['src/classifier.js', 'src/milter.js', 'src/attachments.js', 'src/image.js', 'src/qr.js', 'test/**/*.js'],
+		// Hashing, the milter protocol, images, QR codes and the checksums of
+		// wallet addresses work on bits.
+		files: ['src/classifier.js', 'src/milter.js', 'src/attachments.js', 'src/image.js', 'src/qr.js', 'src/is-arbitrary.js', 'test/**/*.js'],
 		rules: {
 			'no-bitwise': 'off',
 		},

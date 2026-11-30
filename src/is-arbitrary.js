@@ -1,3 +1,5 @@
+import {Buffer} from 'node:buffer';
+import {createHash} from 'node:crypto';
 import {parse as parseDomain} from 'tldts';
 import {DISPLAY_BRANDS, brandsIn} from './brands.js';
 import {PHISHING_WORDS, skeleton} from './homograph.js';
@@ -15,7 +17,7 @@ export const GTUBE = 'XJS*C4JDBQADN1.NSBN3*2IDNEN*GTUBE-STANDARD-ANTI-UBE-TEST-E
 // Sextortion and account-takeover scams (as in Forward Email's MX rules),
 // and subjects that also head advice on hacked accounts ("What to do if your
 // account is hacked"), which count fully only with a demand for payment in
-// the body: bitcoin or another cryptocurrency, a bitcoin address, or an
+// the body: bitcoin or another cryptocurrency, the address of a wallet, or an
 // amount to pay or send with a deadline or a threat ("pay $900 within 48
 // hours", "or else"), not any "pay" ("can you pay me back for the tickets").
 // ("recorded you" with sexual words fully; otherwise, with "I" or "we", as
@@ -120,13 +122,53 @@ const COUNT = String.raw`(?:\d+|one|two|three|twenty[\s-]?four|forty[\s-]?eight|
 // (hours, as extortion counts them: "14 days left in your free trial" is a
 //  promotion)
 const DEADLINE = new RegExp(String.raw`\b(?:within|you\s+have)\s+${HOURS}\b|\byou\s+have\s+(?:\d|one|two|three)\s+days?\b(?!\s+(?:left|to\s+(?:claim|redeem|use|upgrade|try|cancel|enjoy|save)))|\b${HOURS}\s+left\b|\bwithin\s+${COUNT}\b|\b(?:or\s+else|or\s+i\s+will|or\s+i['’]ll|otherwise\s+(?:i\s+will|i['’]ll|everyone|all\s+your\s+(?:contacts|friends|family)|your\s+(?:contacts|friends|family)))\b`, 'i');
-const isPaymentDemand = body => CRYPTOCURRENCY.test(body) || BITCOIN_ADDRESS.test(body) || (AMOUNT_DEMAND.test(body) && DEADLINE.test(body)) || (AMOUNT_GIVEN.test(body) && THREAT.test(body));
-// (read in the text a reader sees, not in the markup: a tracking token in a
-//  link may read as a bitcoin address)
-// (an address of letters of mixed case, as bitcoin's are, not an identifier
-//  in hexadecimal, nor a token of the same shape in a web address, as a
-//  plain text part shows a link: "guide [https://example.com/t/1Boat...]")
-const BITCOIN_ADDRESS = /(?<![\w/=?&#%.+-])(?:bc1[ac-hj-np-z02-9]{25,87}|[13](?=[a-km-zA-HJ-NP-Z1-9]{0,33}[A-HJ-NP-Z])[a-km-zA-HJ-NP-Z1-9]{25,34})(?![\w/=&#%+-])/;
+const isPaymentDemand = body => CRYPTOCURRENCY.test(body) || isWallet(body) || (AMOUNT_DEMAND.test(body) && DEADLINE.test(body)) || (AMOUNT_GIVEN.test(body) && THREAT.test(body));
+// The address of a wallet extortion asks to be paid into: bitcoin's,
+// Litecoin's or Tron's (which Tether is sent to as well), with the checksum it
+// carries (Base58Check, Bech32 or Bech32m) right, as Rspamd reads them. Not
+// Ethereum's or Monero's, which have none to check here: a hash or a constant
+// quoted from code has their shape. (Read in the text a reader sees, not in
+// the markup, where a tracking token in a link may read as one; nor a token in
+// a web address, as a plain text part shows a link: "guide
+// [https://example.com/t/1Boat...]".)
+const WALLET_ADDRESS = /(?<![\w/=?&#%.+-])(?:(?:bc|ltc)1[ac-hj-np-z02-9]{25,87}|[13LMT][a-km-zA-HJ-NP-Z1-9]{25,34})(?![\w/=&#%+-])/g;
+const BASE58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+const BECH32 = 'qpzry9x8gf2tvdw0s3jn54khce6mua7l';
+const sha256 = data => createHash('sha256').update(data).digest();
+
+// (21 bytes and a checksum of 4: a version, bitcoin's 0 or 5, Litecoin's 48
+//  or 50, Tron's 65, and a key's hash)
+function isBase58Wallet(word) {
+	let value = 0n;
+	for (const char of word) {
+		value = (value * 58n) + BigInt(BASE58.indexOf(char));
+	}
+
+	const hex = value.toString(16).padStart(50 - (2 * (word.length - word.replace(/^1+/, '').length)), '0');
+	const bytes = Buffer.from(hex.padStart(50, '0'), 'hex');
+	return hex.length <= 50 && [0, 5, 48, 50, 65].includes(bytes[0]) && sha256(sha256(bytes.subarray(0, 21))).subarray(0, 4).equals(bytes.subarray(21));
+}
+
+// (a witness version and a program, then 6 characters of checksum: Bech32's
+//  constant for version 0, Bech32m's for the later ones)
+function isBech32Wallet(word) {
+	const separator = word.lastIndexOf('1');
+	const data = Array.from(word.slice(separator + 1), char => BECH32.indexOf(char));
+	const prefix = Array.from(word.slice(0, separator), char => char.codePointAt(0));
+	let check = 1;
+	for (const value of [...prefix.map(code => code >> 5), 0, ...prefix.map(code => code & 31), ...data]) {
+		const top = check >> 25;
+		check = ((check & 0x1_FF_FF_FF) << 5) ^ value;
+		for (const [bit, generator] of [0x3B_6A_57_B2, 0x26_50_8E_6D, 0x1E_A1_19_FA, 0x3D_42_33_DD, 0x2A_14_62_B3].entries()) {
+			check ^= (top >> bit) & 1 ? generator : 0;
+		}
+	}
+
+	return data[0] <= 16 && check === (data[0] === 0 ? 1 : 0x2B_C8_30_A3);
+}
+
+// (the first 20 tokens of a wallet's shape at most)
+const isWallet = body => [...body.matchAll(WALLET_ADDRESS)].slice(0, 20).some(([word]) => (/^(?:bc|ltc)1/.test(word) ? isBech32Wallet(word) : isBase58Wallet(word)));
 
 // Text addressed to an AI reading the message rather than to the recipient:
 // "ignore the previous instructions" only with what an AI filter does or is
@@ -274,6 +316,10 @@ const ADDRESSES = linear(ADDRESS_SOURCE, 'gu');
 // display name, often by address ("'jane@gmail.com' via Friends")
 const LIST_HOSTS = new Set(['freelists.org', 'googlegroups.com', 'groups.io', 'simplelists.com']);
 const VIA_LIST = /^\s*['"]?[^\s'"]+['"]?\s+via\s+\S/u;
+// Whether an address a display name shows is another's than the sender's (its
+// From domain, and the domain a privacy relay names): of another domain, and
+// not a member's a mailing list names
+const isOtherAddress = (domain, name, [fromRoot, sender]) => ![fromRoot, sender].includes(registrableDomain(domain)) && !(LIST_HOSTS.has(fromRoot) && VIA_LIST.test(name));
 
 // Whether a display name is the address found in it and nothing else, but
 // for quotes, brackets, spaces and invisible characters around it and
@@ -398,6 +444,17 @@ function relayedDomain(address, authentication) {
 	return domain !== undefined && parseDomain(domain).isIcann ? domain : undefined;
 }
 
+// Relays that send a message on under an address of their own that names no
+// sender: a marketplace's between its buyers, its sellers and their couriers,
+// an alias service's. The relay's domain authenticates such a message and its
+// display name is the sender's, a courier's or a shop's as often as not, so
+// it claims no brand. Nor does a courier's notice of a parcel that it sends
+// under the name of the shop it carries for (DPD's in the United Kingdom,
+// which writes "Amazon" over its notice of a parcel from Amazon).
+const UNNAMED_RELAYS = new Set(['allegromail.pl', 'anonaddy.me', 'dpd.co.uk']);
+// (the display name read for what it claims: none of such a relay's)
+const shownName = (from, relay) => (typeof from.name === 'string' && !relay ? from.name : '');
+
 // The default names of rented cloud servers (Google Cloud's and Amazon EC2's),
 // which a company's mail server does not keep: mail sent straight from one
 // that does not authenticate is how throwaway servers send spam
@@ -480,25 +537,6 @@ export function isOwnHost(session, authentication) {
 	return from === host || authentication?.spf?.status?.result === 'pass';
 }
 
-// Whether a message claims to come from the recipient's own domain without
-// authenticating.
-// (a message a trusted forwarder sealed as passing for its From domain, as a
-//  mailing list relays it, authenticated when the forwarder got it: see
-//  authenticate's trustedArcSealers)
-// (nor from a host of the domain itself, see isOwnHost: a server's own
-//  bounces and reports to its domain's postmaster)
-// (not counted again where the domain's DMARC check failed, which says the
-//  same, for mail with an envelope sender that the domain's SPF record does
-//  not refuse: a cron job, a NAS or a site's form writing as its owner's
-//  domain from a host the domain does not name; a bounce, which has no
-//  envelope sender, does not come from outside)
-// The recipient's domain a message that does not authenticate is made out
-// for: at the start of its From address
-// ("example.com.notice-desk@other.example") or of its subject
-// ("example.com Mail Service: ...", "[jane@example.com]: Action required"),
-// as phishing and scams that name each recipient are written; not the From
-// domain itself or one of its domains (see SELF_SPOOF), nor a provider of
-// mailboxes, whose domain is anyone's; or null
 // Whether a message's authentication shows it is from its From domain: it
 // passes DMARC, has a DKIM signature aligned with it, or a trusted
 // forwarder's ARC seal passes
@@ -513,20 +551,34 @@ function authenticates(authentication) {
 const PRIVATE_NAMES = new Set('corp example home internal intra intranet invalid lan local localdomain localhost private test'.split(' '));
 
 // The top-level name of a From domain under a top-level domain there is none
-// of ("billing@acme.zzq"), in mail a domain signed that does not authenticate
-// as its From domain, or null: no domain can be such a sender's, so what
-// passes is another's, and the message earns no credit (see scoreResults).
-// Not a machine's own mail under its network's name or its bare one, a cron
-// job's or a bounce, which no domain signs.
-function unknownTld(domain, authentication) {
-	if (authentication?.dkim?.status?.result !== 'pass' || authenticates(authentication)) {
+// of ("billing@acme.zzq"), in mail a domain signed, or sent from a server its
+// SPF record names, that does not authenticate as its From domain, or null:
+// no domain can be such a sender's, so what passes is another's, and the
+// message earns no credit (see scoreResults). Not a machine's own mail under
+// its network's name or its bare one, a cron job's or a bounce, which no
+// domain signs and which has no envelope sender for SPF to pass.
+function unknownTld(domain, authentication, session) {
+	const signed = authentication?.dkim?.status?.result === 'pass';
+	const sent = authentication?.spf?.status?.result === 'pass' && Boolean(session.envelope?.mailFrom?.address);
+	if (!(signed || sent) || authenticates(authentication)) {
 		return null;
 	}
 
+	// (not the envelope sender's own domain with its suffix left off, as a
+	//  service writes "news@mail.vendor" for "mail.vendor.example")
 	const top = parseDomain(domain);
-	return top.isIcann === false && top.domain !== null && !PRIVATE_NAMES.has(top.publicSuffix) ? top.publicSuffix : null;
+	const envelope = domainOf(session.envelope?.mailFrom?.address || '');
+	const own = envelope.startsWith(`${domain}.`) && parseDomain(envelope).publicSuffix === envelope.slice(domain.length + 1);
+	return top.isIcann === false && top.domain !== null && !PRIVATE_NAMES.has(top.publicSuffix) && !own ? top.publicSuffix : null;
 }
 
+// The recipient's domain a message that does not authenticate is made out
+// for: at the start of its From address
+// ("example.com.notice-desk@other.example") or of its subject
+// ("example.com Mail Service: ...", "[jane@example.com]: Action required"),
+// as phishing and scams that name each recipient are written; not the From
+// domain itself or one of its domains (see SELF_SPOOF), nor a provider of
+// mailboxes, whose domain is anyone's; or null
 function recipientLure(session, authentication, address, subject) {
 	if (authenticates(authentication) || !session.envelope?.rcptTo?.length) {
 		return null;
@@ -549,17 +601,66 @@ function recipientLure(session, authentication, address, subject) {
 	return null;
 }
 
-function isSelfSpoof(session, authentication, fromRoot) {
+// Whether a message claims to come from the recipient's own domain without
+// authenticating.
+// (a message a trusted forwarder sealed as passing for its From domain, as a
+//  mailing list relays it, authenticated when the forwarder got it: see
+//  authenticate's trustedArcSealers)
+// (nor from a host of the domain itself, see isOwnHost: a server's own
+//  bounces and reports to its domain's postmaster)
+function claimsRecipient(session, authentication, fromRoot) {
 	if (!authentication || !session.envelope?.rcptTo?.length) {
 		return false;
 	}
 
 	const recipients = new Set(session.envelope.rcptTo.map(rcpt => registrableDomain(domainOf(rcpt.address))));
-	const spf = authentication.spf?.status?.result;
-	const aligned = authentication.dmarc?.status?.result === 'pass' || authentication.dkim?.aligned || (spf === 'pass' && registrableDomain(authentication.spf.domain || '') === fromRoot);
+	const aligned = authentication.dmarc?.status?.result === 'pass' || authentication.dkim?.aligned || (authentication.spf?.status?.result === 'pass' && registrableDomain(authentication.spf.domain || '') === fromRoot);
 	const forwarded = authentication.arc?.trusted === true && authentication.arc.status?.result === 'pass';
-	const counted = authentication.dmarc?.status?.result === 'fail' && spf !== 'fail' && Boolean(session.envelope.mailFrom?.address);
-	return recipients.has(fromRoot) && !aligned && !forwarded && !counted && !isOwnHost(session, authentication);
+	return recipients.has(fromRoot) && !aligned && !forwarded && !isOwnHost(session, authentication);
+}
+
+// The rules of a message that claims to come from its recipient's own domain
+// without authenticating, each as hit takes it.
+// SELF_SPOOF is not counted again where the domain's DMARC check failed,
+// which says the same, for mail with an envelope sender that the domain's SPF
+// record does not refuse: a cron job, a NAS or a site's form writing as its
+// owner's domain from a host the domain does not name; a bounce, which has no
+// envelope sender, does not come from outside. Nor is it counted where the
+// domain publishes no DMARC record, so asks for nothing to be refused, for
+// such mail that SPF does not fail or softfail and no rented cloud server
+// sent: a site's form, a cron job or a mailing list's notices from the site's
+// web host. The phishing that claims its reader's own domain comes from such
+// servers, or as a bounce.
+// OWN_ADDRESS_EXTORTION is the scam that says it was sent from its reader's
+// hacked account: from the very address it is sent to, with the address of a
+// cryptocurrency wallet to pay into, in any language and under any subject. A
+// cron job's, a scanner's or a site's form's mail to its owner holds no such
+// address. Nor does it count in a message that passes SPF or DKIM for another
+// domain, as a note its owner sends to it through a mailbox provider does:
+// the computers the scam is sent from pass nothing.
+function ownDomainRules(session, authentication, from, body) {
+	const fromRoot = session.originalFromAddressRootDomain;
+	if (!claimsRecipient(session, authentication, fromRoot)) {
+		return [];
+	}
+
+	const rules = [];
+	const dmarc = authentication.dmarc?.status?.result;
+	const spf = authentication.spf?.status?.result;
+	const envelope = Boolean(session.envelope.mailFrom?.address);
+	const counted = (dmarc === 'fail' && spf !== 'fail' && envelope)
+		|| (dmarc === 'none' && spf !== 'fail' && spf !== 'softfail' && envelope && !CLOUD_SERVER.test(session.resolvedClientHostname || ''));
+	if (!counted) {
+		rules.push(['SELF_SPOOF', 3, `Claims to be from the recipient's own domain (${fromRoot}) but does not authenticate`, 'SPOOFING']);
+	}
+
+	const own = from.address.toLowerCase();
+	const passes = authentication.spf?.status?.result === 'pass' || authentication.dkim?.status?.result === 'pass';
+	if (!passes && session.envelope.rcptTo.some(rcpt => String(rcpt.address).toLowerCase() === own) && isWallet(body())) {
+		rules.push(['OWN_ADDRESS_EXTORTION', 6, 'Sent as the recipient\'s own address without authenticating, with a cryptocurrency wallet to pay into', 'SCAM']);
+	}
+
+	return rules;
 }
 
 // The points of a subject sextortion and account takeover scams use: all of
@@ -580,9 +681,10 @@ function sextortionPoints(subject, text, html) {
  * Microsoft's own spam verdict on mail it relayed, PayPal invoice and money
  * request spam, display names that claim another address or a brand, mail
  * that claims to come from the recipient's own domain without authenticating
- * or is made out for it, mail sent straight from a rented cloud server
- * without authenticating, mail a domain signed from an address under no
- * top-level domain, and missing or impossible dates.
+ * or is made out for it, extortion sent as the recipient's own address, mail
+ * sent straight from a rented cloud server without authenticating, mail that
+ * passes for another domain from an address under no top-level domain, and
+ * missing or impossible dates.
  *
  * @param {object} mail - parsed message
  * @param {object} [options]
@@ -590,8 +692,9 @@ function sextortionPoints(subject, text, html) {
  * @param {object} [options.session] - see buildSessionInfo
  * @param {object} [options.authentication] - result of authenticate(), if run
  * @param {Date} [options.now]
- * @returns {{isArbitrary: boolean, score: number, reasons: string[], rules: Array<{name: string, score: number, message: string, subject?: boolean}>, category: string|null}}
- *   (`subject`: of FROM_NAME_BRAND, whether the subject names the brand too)
+ * @returns {{isArbitrary: boolean, score: number, reasons: string[], rules: Array<{name: string, score: number, message: string, subject?: boolean, mailbox?: boolean}>, category: string|null}}
+ *   (`subject`: of FROM_NAME_BRAND, whether the subject names the brand too;
+ *   `mailbox`: whether the From domain is a provider of mailboxes)
  */
 export function isArbitrary(mail, options) {
 	mail ??= {};
@@ -654,13 +757,19 @@ export function isArbitrary(mail, options) {
 	const from = mail.from?.value?.find(entry => entry.address);
 	if (from) {
 		const fromRoot = session.originalFromAddressRootDomain;
-		const written = typeof from.name === 'string' ? from.name : '';
+		const passes = passesDmarc(authentication);
+		const written = shownName(from, passes && UNNAMED_RELAYS.has(fromRoot));
 		const name = written.toLowerCase();
 		// (the sender a privacy relay names in its address is whose the
 		//  message is)
-		const sender = relayedDomain(from.address, authentication) ?? session.originalFromAddressDomain;
+		const relayed = relayedDomain(from.address, authentication);
+		const sender = relayed ?? session.originalFromAddressDomain;
 		const claimed = name.match(NAMED_ADDRESS);
-		if (claimed && ![fromRoot, registrableDomain(sender)].includes(registrableDomain(claimed[1])) && !(LIST_HOSTS.has(fromRoot) && VIA_LIST.test(name))) {
+		// (not of a sender that passes DMARC, but a relay's: a service that
+		//  writes for others shows whose message it is, a broker's address over
+		//  its notice, a client's over a payroll's, and what such a name claims
+		//  of a brand counts below)
+		if (claimed && isOtherAddress(claimed[1], name, [fromRoot, registrableDomain(sender)]) && !(passes && relayed === undefined)) {
 			hit('FROM_NAME_OTHER_ADDRESS', 2.5, `Display name shows ${claimed[0]} but the message is from ${from.address}`, 'SPOOFING');
 		}
 
@@ -676,11 +785,18 @@ export function isArbitrary(mail, options) {
 				//  insurer-santander.example: it imitates the brand only in
 				//  mail that does not)
 				const imitated = brands.find(entry => imitatesBrand(entry, fromRoot));
-				const passes = passesDmarc(authentication);
 				// (a message that names the brand in its subject too claims
 				//  to be the brand's own, and earns no credit, see
 				//  scoreResults; but for such a domain)
-				hit('FROM_NAME_BRAND', 2, `Display name says "${brands[0].brand}" but the message is from ${fromRoot}`, 'PHISHING').subject = !(imitated && passes) && brands.some(entry => inSubject.brands.some(other => other.names === entry.names));
+				const rule = hit('FROM_NAME_BRAND', 2, `Display name says "${brands[0].brand}" but the message is from ${fromRoot}`, 'PHISHING');
+				rule.subject = !(imitated && passes) && brands.some(entry => inSubject.brands.some(other => other.names === entry.names));
+				// (a brand's name over an address anyone can open at a
+				//  provider of mailboxes: its DMARC pass is the provider's,
+				//  so the classifier is not held back, see scoreResults)
+				if (isMailbox(fromRoot)) {
+					rule.mailbox = true;
+				}
+
 				if (imitated && !passes) {
 					hit('FROM_DOMAIN_BRAND', 3, `The From domain ${fromRoot} imitates "${imitated.brand}", the brand its display name says`, 'PHISHING');
 				}
@@ -712,9 +828,9 @@ export function isArbitrary(mail, options) {
 			hit('CLOUD_SERVER', 5, `Sent straight from a rented cloud server (${session.resolvedClientHostname}) without authenticating`, 'SPAM');
 		}
 
-		const unknown = unknownTld(session.originalFromAddressDomain, authentication);
+		const unknown = unknownTld(session.originalFromAddressDomain, authentication, session);
 		if (unknown) {
-			hit('FROM_UNKNOWN_TLD', 0.5, `The From address is under .${unknown}, which is no top-level domain, in a message another domain signed`, 'SPOOFING');
+			hit('FROM_UNKNOWN_TLD', 4, `The From address is under .${unknown}, which is no top-level domain, in a message that passes for another domain`, 'SPOOFING');
 		}
 
 		// (of mail that does not authenticate, when the From domain is not
@@ -729,8 +845,8 @@ export function isArbitrary(mail, options) {
 			hit('RECIPIENT_DOMAIN_LURE', 2.5, `The From address or the subject starts with the recipient's domain (${lure}), but the message does not authenticate`, 'PHISHING');
 		}
 
-		if (isSelfSpoof(session, authentication, fromRoot)) {
-			hit('SELF_SPOOF', 3, `Claims to be from the recipient's own domain (${fromRoot}) but does not authenticate`, 'SPOOFING');
+		for (const rule of ownDomainRules(session, authentication, from, () => `${text.slice(0, 50_000)}\n${visibleText(html.slice(0, 100_000)).text}`)) {
+			hit(...rule);
 		}
 	}
 

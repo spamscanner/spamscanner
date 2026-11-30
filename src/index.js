@@ -259,6 +259,7 @@ const NESTED = ['phishing', 'dnsbl', 'dns', 'session'];
  * @property {string} type
  * @property {string} message
  * @property {boolean} [unlessAuthenticated] - not counted toward the score of a sender that passes DMARC
+ * @property {boolean} [unlessSigned] - with `unlessAuthenticated`: only when a DKIM signature aligned with the From domain passes too
  * @property {boolean} [quoted] - a malicious link only in a message it carries, which takes no credit away (see scoreResults)
  */
 
@@ -991,10 +992,15 @@ export class SpamScanner {
 				? {
 					type: 'malicious_domain',
 					domain: host,
-					// (a known sender's own domain, when it passes DMARC: one of the
-					//  most visited sites, which a filter that blocks its click
-					//  tracking has wrong, "clicks.exchange.example")
-					unlessAuthenticated: known && registrableDomain(host) === registrableDomain(from),
+					// (not of a known sender that passes DMARC: in the mail of one
+					//  of the most visited sites a domain the filter blocks is its
+					//  own click tracking, "clicks.exchange.example". Another
+					//  domain, a partner's or a page one of its alerts reports,
+					//  only when the sender signed the message itself: a site's
+					//  service that sends what its users write passes DMARC by
+					//  SPF alone)
+					unlessAuthenticated: known,
+					...(known && registrableDomain(host) !== registrableDomain(from) ? {unlessSigned: true} : {}),
 					...(quotedHosts.has(host) ? {quoted: true} : {}),
 					message: `Link hostname ${host} is blocked by Cloudflare's malware filtering as phishing or malware`,
 				}

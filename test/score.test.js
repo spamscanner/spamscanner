@@ -157,17 +157,21 @@ describe('scoreResults', () => {
 		assert.equal(scoreResults({...results, reputation: {isAllowlisted: true, allowlistValue: 'x'}}).score, 5 + DEFAULT_SCORES.allowlisted);
 	});
 
-	it('gives a message a domain signed from an address under no top-level domain no credit', () => {
+	it('gives a message that passes for another domain from an address under no top-level domain no credit', () => {
 		const results = {
 			classification: {probability: 0.991},
 			authentication: {score: {tests: [{name: 'DKIM_PASS', score: -0.5}, {name: 'SPF_PASS', score: -0.5}]}},
-			arbitrary: {rules: [{name: 'FROM_UNKNOWN_TLD', score: 0.5, message: 'The From address is under .zzq, which is no top-level domain, in a message another domain signed'}]},
+			arbitrary: {rules: [{name: 'FROM_UNKNOWN_TLD', score: 4, message: 'The From address is under .zzq, which is no top-level domain, in a message that passes for another domain'}]},
 		};
 		const result = scoreResults(results);
 		assert.equal(result.isSpam, true);
 		assert.deepEqual(names(result), ['BAYES_99', 'FROM_UNKNOWN_TLD']);
+		// (with words the classifier finds ordinary it takes one sign more: a
+		//  signature that fails, a brand's name)
 		const ham = scoreResults({...results, classification: {probability: 0.001}});
-		assert.equal(ham.score, 0.5);
+		assert.equal(ham.score, 4);
+		assert.equal(ham.isSpam, false);
+		assert.equal(scoreResults({...results, classification: {probability: 0.001}, authentication: {score: {tests: [{name: 'SPF_PASS', score: -0.5}, {name: 'DKIM_FAIL', score: 1}]}}}).isSpam, true);
 		assert.equal(ham.tests[0].description, 'Classifier spam probability 0.1% (no credit: its From address is under no top-level domain, so what passes is another domain\'s)');
 		// (with its credit when the rule's points are turned off, as before it)
 		const before = scoreResults(results, {scores: {FROM_UNKNOWN_TLD: 0}});
@@ -175,6 +179,96 @@ describe('scoreResults', () => {
 		assert.deepEqual(names(before), ['BAYES_99', 'DKIM_PASS', 'SPF_PASS']);
 		// (and the receiver's own trust still counts)
 		assert.equal(scoreResults({...results, reputation: {isAllowlisted: true, allowlistValue: 'x'}}).isSpam, false);
+	});
+
+	it('stops the classifier\'s points at 4 for mail that keeps the credit of passing DMARC', () => {
+		const passing = {score: {tests: [{name: 'SPF_PASS', score: -0.5}, {name: 'DKIM_PASS', score: -0.5}, {name: 'DMARC_PASS', score: -1.5}]}};
+		// (a shop's offer the classifier is sure of, with a page attached and
+		//  no Message-ID: 6.25 + 1 + 0.5 - 2.5 was spam)
+		const results = {
+			classification: {probability: 0.9995},
+			authentication: passing,
+			attachments: [{type: 'html_attachment', message: 'HTML attachment stock.html'}],
+			arbitrary: {rules: [{name: 'MISSING_MESSAGE_ID', score: 0.5, message: 'No Message-ID header'}]},
+		};
+		const result = scoreResults(results);
+		assert.equal(result.score, 3);
+		assert.equal(result.isSpam, false);
+		assert.deepEqual(result.tests[0], {name: 'BAYES_999', score: 4, description: 'Classifier spam probability 100.0% (at most 4 points: the sender passes DMARC)'});
+		assert.equal(DEFAULT_SCORES.bayesSpamAuthenticated, 4);
+		// (alone, and with a display name that shows another's address)
+		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: passing}).score, 1.5);
+		assert.equal(scoreResults({...results, attachments: [], arbitrary: {rules: [{name: 'FROM_NAME_BRAND', score: 2, message: 'Display name says a brand'}]}}).isSpam, false);
+
+		// (not points below it, which stay as they are)
+		for (const probability of [0.5, 0.9, 0.97]) {
+			const points = scoreResults({classification: {probability}}).score;
+			assert.ok(points < 4, String(probability));
+			assert.equal(scoreResults({classification: {probability}, authentication: passing}).score, Math.round((points - 2.5) * 100) / 100, String(probability));
+		}
+
+		// (nor mail that does not pass DMARC, whose words mark it as before: a
+		//  domain with no DMARC record that passes SPF and DKIM)
+		const unlisted = scoreResults({...results, authentication: {score: {tests: [{name: 'SPF_PASS', score: -0.5}, {name: 'DKIM_PASS', score: -0.5}]}}});
+		assert.equal(unlisted.score, 6.75);
+		assert.equal(unlisted.tests[0].description, 'Classifier spam probability 100.0%');
+		assert.equal(scoreResults({classification: {probability: 0.9995}}).score, DEFAULT_SCORES.bayesSpam);
+		// (nor a pass that earns no DMARC_PASS, as one that rests on a
+		//  signature of part of the body does)
+		assert.equal(scoreResults({...results, authentication: {dmarc: {status: {result: 'pass'}}, score: {tests: [{name: 'SPF_PASS', score: -0.5}]}}}).score, 7.25);
+
+		// (with a finding of the message's own they still mark it: a link
+		//  that shows one site and goes to another)
+		const linked = scoreResults({classification: {probability: 0.9995}, authentication: {score: {tests: [{name: 'DKIM_PASS', score: -0.5}, {name: 'DMARC_PASS', score: -1.5}]}}, phishing: [{type: 'deceptive_link', message: 'Link shows a.example but goes to b.example'}]});
+		assert.equal(linked.score, 5);
+		assert.equal(linked.isSpam, true);
+
+		// (nor in a message that earns no credit, which is not its sender's
+		//  word: one that links to a blocked site, one whose display name and
+		//  subject claim a brand it is not from)
+		const blocked = scoreResults({classification: {probability: 0.9995}, authentication: passing, phishing: [{type: 'malicious_domain', message: 'Link hostname x.example is blocked'}]});
+		assert.equal(blocked.score, DEFAULT_SCORES.bayesSpam + DEFAULT_SCORES.maliciousDomain);
+		const claimed = scoreResults({
+			classification: {probability: 0.9995},
+			authentication: passing,
+			arbitrary: {
+				rules: [{
+					name: 'FROM_NAME_BRAND', score: 2, message: 'Display name says a brand', subject: true,
+				}],
+			},
+		});
+		assert.equal(claimed.score, DEFAULT_SCORES.bayesSpam + 2);
+		// (nor under a brand's name from a provider of mailboxes, whose DMARC
+		//  pass is the provider's: the name alone keeps the credit)
+		const brand = {
+			name: 'FROM_NAME_BRAND', score: 2, message: 'Display name says a brand', subject: false,
+		};
+		const named = rules => scoreResults({classification: {probability: 0.9995}, authentication: passing, arbitrary: {rules}}).tests.find(test => test.name === 'BAYES_999').score;
+		assert.equal(named([{...brand, mailbox: true}]), DEFAULT_SCORES.bayesSpam);
+		assert.equal(named([brand]), 4);
+
+		// (the cap is a setting key, as the two ends are; and gone with the
+		//  credit when DMARC_PASS is set to none)
+		assert.equal(scoreResults(results, {scores: {bayesSpamAuthenticated: 3}}).score, 2);
+		assert.equal(scoreResults(results, {scores: {bayesSpamAuthenticated: DEFAULT_SCORES.bayesSpam}}).score, 5.25);
+		assert.equal(scoreResults(results, {scores: {DMARC_PASS: 0}}).score, 6.75);
+	});
+
+	it('stops the classifier\'s points at 4 for mail whose DMARC check met a DNS error', () => {
+		const unchecked = {dmarc: {status: {result: 'temperror'}}, spf: {status: {result: 'temperror'}}, score: {tests: []}};
+		const result = scoreResults({classification: {probability: 0.9995}, authentication: unchecked});
+		assert.equal(result.score, 4);
+		assert.equal(result.isSpam, false);
+		assert.equal(result.tests[0].description, 'Classifier spam probability 100.0% (at most 4 points: the DMARC check met a DNS error)');
+		// (a finding of its own still marks it)
+		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: unchecked, arbitrary: {rules: [{name: 'SUBJECT_BRAND', score: 3, message: 'The subject names a brand'}]}}).isSpam, true);
+		// (not mail the check was made for, or one that earns no credit: sent
+		//  straight from a rented cloud server)
+		for (const result of ['none', 'fail', 'permerror']) {
+			assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: {dmarc: {status: {result}}, score: {tests: []}}}).score, DEFAULT_SCORES.bayesSpam, result);
+		}
+
+		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: unchecked, arbitrary: {rules: [{name: 'CLOUD_SERVER', score: 5, message: 'Sent straight from a rented cloud server'}]}}).score, DEFAULT_SCORES.bayesSpam + 5);
 	});
 
 	it('gives a message whose display name writes a brand with lookalike letters no credit, so it is spam', () => {

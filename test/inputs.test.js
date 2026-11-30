@@ -3,8 +3,9 @@ import path from 'node:path';
 import {writeFileSync} from 'node:fs';
 import {describe, it} from 'node:test';
 import SpamScanner from '../src/index.js';
+import {scoreResults} from '../src/score.js';
 import {readJsonl} from '../src/sources.js';
-import {temporaryDirectory} from './helpers/index.js';
+import {message, temporaryDirectory} from './helpers/index.js';
 
 const offline = {phishing: {cloudflare: false}};
 
@@ -42,6 +43,53 @@ describe('link hosts counted once', () => {
 			const result = await scanner.scan(`From: a@sender.example\r\nTo: b@recipient.example\r\nSubject: hi\r\nContent-Type: text/html\r\n\r\n${html}\r\n`);
 			assert.equal(result.results.uncheckedHosts, 0, html);
 		}
+	});
+});
+
+describe('the session and the authentication results a server already has', () => {
+	const names = result => result.tests.map(test => test.name);
+
+	it('marks extortion sent as its reader\'s own address, and mail from no top-level domain that another domain\'s server sent, as spam', async () => {
+		const scanner = new SpamScanner({...offline, classifier: false});
+		const failed = {
+			spf: {status: {result: 'softfail'}}, dkim: {results: [{status: {result: 'none'}}]}, dmarc: {status: {result: 'none'}}, arc: {status: {result: 'none'}},
+		};
+		const session = {envelope: {mailFrom: {address: 'jane@example.net'}, rcptTo: [{address: 'jane@example.net'}]}};
+		const own = fields => scanner.scan(message({from: 'jane@example.net', to: 'jane@example.net', ...fields}), {session, authenticationResults: failed});
+		const extortion = await own({subject: 'Aviso importante', text: 'He entrado en su dispositivo. Transfiera 900 USD a mi monedero Litecoin: ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9'});
+		assert.equal(extortion.isSpam, true);
+		assert.deepEqual(names(extortion).sort(), ['OWN_ADDRESS_EXTORTION', 'SELF_SPOOF', 'SPF_SOFTFAIL']);
+		// (a device's report to its owner, sent the same way, is not)
+		const report = await own({subject: 'Backup report', text: 'Backup finished: 14 files, 0 errors.'});
+		assert.equal(report.isSpam, false);
+		assert.deepEqual(names(report).sort(), ['SELF_SPOOF', 'SPF_SOFTFAIL']);
+
+		const sent = {
+			spf: {status: {result: 'pass'}, domain: 'sender.example'}, dkim: {results: [{status: {result: 'fail'}, signingDomain: 'sender.example'}]}, dmarc: {status: {result: 'none'}}, arc: {status: {result: 'none'}},
+		};
+		const forged = address => scanner.scan(message({from: 'support@mail.acme.zzq', subject: 'Notice', text: 'Your account needs attention.'}), {session: {envelope: {mailFrom: {address}, rcptTo: [{address: 'bob@example.org'}]}}, authenticationResults: sent});
+		const notice = await forged('x@sender.example');
+		assert.equal(notice.isSpam, true);
+		assert.deepEqual(names(notice).sort(), ['DKIM_FAIL', 'FROM_UNKNOWN_TLD']);
+		assert.equal(notice.score, 5);
+		// (a machine's bounce, which has no envelope sender, is not)
+		const bounce = await forged('');
+		assert.equal(bounce.isSpam, false);
+		assert.deepEqual(names(bounce).sort(), ['DKIM_FAIL', 'SPF_PASS']);
+	});
+
+	it('does not take the classifier\'s word alone for mail whose DMARC check met a DNS error', async () => {
+		const scanner = new SpamScanner({...offline, classifier: false});
+		const unchecked = {
+			spf: {status: {result: 'temperror'}}, dkim: {results: [{status: {result: 'none'}}]}, dmarc: {status: {result: 'temperror'}}, arc: {status: {result: 'none'}},
+		};
+		const {results} = await scanner.scan(message({from: 'app@sender.example', subject: 'Error report', text: 'An error occurred in the nightly job.'}), {authenticationResults: unchecked});
+		assert.equal(results.authentication.dmarc.status.result, 'temperror');
+		// (as sure as the classifier gets: 6.25 points for any other mail)
+		const sure = scoreResults({...results, classification: {probability: 0.9995}});
+		assert.deepEqual(sure.tests.map(test => [test.name, test.score]), [['BAYES_999', 4]]);
+		assert.equal(sure.isSpam, false);
+		assert.equal(scoreResults({...results, classification: {probability: 0.9995}, authentication: {...results.authentication, dmarc: {status: {result: 'none'}}}}).isSpam, true);
 	});
 });
 

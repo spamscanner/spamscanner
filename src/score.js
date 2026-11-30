@@ -12,6 +12,9 @@ export const DEFAULT_SCORES = {
 	// from 0.5 to 1, and takes away up to bayesHam points from 0.5 down to 0.
 	bayesSpam: 6.25,
 	bayesHam: 2.5,
+	// The most it adds to a message that keeps the credit of passing DMARC,
+	// or whose DMARC check could not be made (see scoreResults)
+	bayesSpamAuthenticated: 4,
 
 	// Links
 	homograph: 5,
@@ -122,10 +125,11 @@ export function bayesTestName(probability) {
  */
 function counted(results) {
 	const authenticated = !results.parseError && (results.authentication?.score?.tests || []).some(test => test.name === 'DMARC_PASS');
+	const signed = Boolean(results.authentication?.dkim?.aligned);
 	return authenticated
 		? {
 			...results,
-			phishing: (results.phishing || []).filter(item => !item.unlessAuthenticated),
+			phishing: (results.phishing || []).filter(item => !item.unlessAuthenticated || (item.unlessSigned && !signed)),
 			obfuscation: {
 				...results.obfuscation, invisible: 0, mixed: 0, styled: false,
 			},
@@ -172,6 +176,25 @@ function noCreditReason(results, tests) {
 
 function round(value) {
 	return Math.round(value * 100) / 100;
+}
+
+// The words of spam are a shop's too: most mail that passes DMARC and the
+// classifier is sure of is offers their readers signed up for. So for a
+// message that keeps the credit of passing DMARC its points stop at `most`,
+// short of what marks it as spam with one small sign more (a missing
+// Message-ID, an attached page), and count with a finding of the message's
+// own. Nor do they alone mark mail whose DMARC check met a DNS error, which
+// passes for all the check could tell. (Not in a message that earns no
+// credit: that one is not its sender's word. Nor under a brand's name from a
+// provider of mailboxes, whose DMARC pass says nothing of who wrote it.)
+function limitClassifier(tests, results, most) {
+	const bayes = tests.find(test => test.name.startsWith('BAYES_'));
+	const passes = tests.some(test => test.name === 'DMARC_PASS' && test.score < 0);
+	const mailbox = (results.arbitrary?.rules || []).some(rule => rule.name === 'FROM_NAME_BRAND' && rule.mailbox);
+	if (bayes?.score > most && !mailbox && (passes || results.authentication?.dmarc?.status?.result === 'temperror')) {
+		bayes.score = round(most);
+		bayes.description += ` (at most ${bayes.score} points: ${passes ? 'the sender passes DMARC' : 'the DMARC check met a DNS error'})`;
+	}
 }
 
 /**
@@ -344,6 +367,10 @@ export function scoreResults(results, options) {
 			test.score = 0;
 			test.description += ` (no credit: ${noCredit})`;
 		}
+	}
+
+	if (!noCredit) {
+		limitClassifier(tests, results, scores.bayesSpamAuthenticated);
 	}
 
 	const score = round(tests.reduce((sum, test) => sum + test.score, 0));

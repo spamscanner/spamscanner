@@ -227,8 +227,11 @@ describe('isArbitrary', () => {
 		assert.equal(isArbitrary(await parse(message({subject: 'What to do if your account is hacked', html: '<p>Read our <a href="https://example.com/t/1BoatSLRHtKNngkdXEeobR76b53LETtpyT">guide</a>.</p>'}))).score, 2);
 		assert.equal(isArbitrary(await parse(message({subject: 'Your account is hacked', html: '<p>To 1BoatSLRHtKNngkdXEeobR76b53LETtpyT by Friday.</p>'}))).score, 6);
 
-		// (not an identifier that is no bitcoin address)
-		assert.equal(isArbitrary(await parse(message({subject: '5 signs you\'ve been hacked', text: 'Ref 3f2a9e1b7c4d5e6f8a9b1c2d3e4f5a6b'}))).score, 2);
+		// (not an identifier that is no bitcoin address, in small letters or
+		//  in capitals)
+		for (const text of ['Ref 3f2a9e1b7c4d5e6f8a9b1c2d3e4f5a6b', 'Ref 3F2A9E1B7C4D5E6F8A9B1C2D3E4F5A6B', 'Serial 1A2B3C4D5E6F7A8B9C1D2E3F4A5B6C7D']) {
+			assert.equal(isArbitrary(await parse(message({subject: '5 signs you\'ve been hacked', text}))).score, 2, text);
+		}
 	});
 
 	it('does not take instructions from one person to another for prompt injection', async () => {
@@ -360,7 +363,7 @@ describe('isArbitrary', () => {
 		assert.deepEqual(names(isArbitrary(mail, {session: {resolvedClientHostname: '1.2.3.4.bc.googleusercontent.com'}})), []);
 	});
 
-	it('counts mail a domain signed from an address under no top-level domain there is', async () => {
+	it('counts mail that passes for another domain from an address under no top-level domain there is', async () => {
 		const signed = {dmarc: {status: {result: 'none'}}, dkim: {status: {result: 'pass'}, aligned: null}, spf: {status: {result: 'pass'}}};
 		const check = async (from, authentication = signed) => names(isArbitrary(await parse(message({from})), {authentication}));
 		for (const from of ['billing@acme.zzq', 'Acme Billing <billing@MAIL.ACME.ZZQ>', 'billing@acme.exampel']) {
@@ -368,8 +371,31 @@ describe('isArbitrary', () => {
 		}
 
 		const {rules: [rule], category} = isArbitrary(await parse(message({from: 'billing@mail.acme.zzq'})), {authentication: signed});
-		assert.deepEqual(rule, {name: 'FROM_UNKNOWN_TLD', score: 0.5, message: 'The From address is under .zzq, which is no top-level domain, in a message another domain signed'});
+		assert.deepEqual(rule, {name: 'FROM_UNKNOWN_TLD', score: 4, message: 'The From address is under .zzq, which is no top-level domain, in a message that passes for another domain'});
 		assert.equal(category, 'SPOOFING');
+
+		// (and mail no domain signed that a server another domain's SPF record
+		//  names sent, with an envelope sender for it to pass)
+		const unsigned = {dmarc: {status: {result: 'none'}}, dkim: {status: {result: 'fail'}, aligned: null}, spf: {status: {result: 'pass'}, domain: 'sender.example'}};
+		const sent = async (address, authentication = unsigned) => names(isArbitrary(await parse(message({from: 'billing@acme.zzq'})), {authentication, session: {envelope: {mailFrom: {address}}}}));
+		assert.deepEqual(await sent('bounces@sender.example'), ['FROM_UNKNOWN_TLD']);
+		assert.deepEqual(await sent('bounces@sender.example', {...unsigned, dkim: undefined}), ['FROM_UNKNOWN_TLD']);
+		// (not a bounce, which has none; nor mail SPF does not pass for; nor
+		//  one that authenticates as its From domain)
+		assert.deepEqual(await sent(''), []);
+		assert.deepEqual(names(isArbitrary(await parse(message({from: 'billing@acme.zzq'})), {authentication: unsigned, session: {envelope: {}}})), []);
+		for (const result of ['softfail', 'fail', 'none', 'temperror']) {
+			assert.deepEqual(await sent('bounces@sender.example', {...unsigned, spf: {status: {result}}}), [], result);
+		}
+
+		assert.deepEqual(await sent('bounces@sender.example', {...unsigned, dmarc: {status: {result: 'pass'}}}), []);
+		// (nor the envelope sender's own domain with its suffix left off; a
+		//  domain cut short in another place counts)
+		const own = async (from, address) => names(isArbitrary(await parse(message({from})), {authentication: unsigned, session: {envelope: {mailFrom: {address}}}}));
+		assert.deepEqual(await own('news@mail.vendor', 'bounces@mail.vendor.com'), []);
+		assert.deepEqual(await own('news@mail.vendor', 'bounces@mail.vendor.co.uk'), []);
+		assert.deepEqual(await own('billing@acme.wik', 'bounces@acme.wiki'), ['FROM_UNKNOWN_TLD']);
+		assert.deepEqual(await own('news@mail.vendor', 'bounces@other.vendor.com'), ['FROM_UNKNOWN_TLD']);
 
 		// (not under a top-level domain there is, in any script, or a second
 		//  level of one; a name a network keeps for itself, or one kept for
@@ -538,6 +564,38 @@ describe('isArbitrary', () => {
 			assert.deepEqual(names(isArbitrary(await parse(message({from})))), brandTests(from), from);
 		}
 
+		// (a domain a brand's service is run on for it, and the network that
+		//  sends a bank's notices of a transfer under the bank's name)
+		for (const from of ['PayPal <x@paypal.managepci.com>', 'au PAY マーケット <x@wowma.jp>', 'ドコモSMTBネット銀行 <x@netbk.co.jp>', 'Scotiabank <x@mail.interac.ca>', 'BMO Bank of Montreal <x@mail.interac.ca>', 'RBC Royal Bank <x@mail.interac.ca>', 'Royal Bank of Canada <x@mail.interac.ca>', 'TD Canada Trust <x@mail.interac.ca>', 'CIBC <x@mail.interac.ca>', 'Caisses Desjardins <x@mail.interac.ca>', 'Bank of Montreal <x@mail.interac.ca>']) {
+			assert.deepEqual(names(isArbitrary(await parse(message({from})))), [], from);
+		}
+
+		// (a brand's domain under a suffix that is none of the public ones,
+		//  one of its services', a bank's under its country's own for banks,
+		//  and a post office's name in another of its languages)
+		for (const from of ['Amazon.com.be <x@amazon.com.be>', 'Amazon <x@notice.amazon.com.be>', 'QuickBooks Time <x@tsheets.com>', '楽天リーベイツ <x@news.rebates.jp>', 'Axis Bank <x@notice.axisbankmail.bank.in>', 'GoPay <x@mail.go-jek.com>', 'La Poste <x@news.post.ch>']) {
+			assert.deepEqual(names(isArbitrary(await parse(message({from})))), [], from);
+		}
+
+		// (not another domain under that suffix, or another post's service)
+		for (const from of ['Amazon <x@amazon.shop.be>', 'Axis Bank <x@notice.other.bank.in>', 'Colissimo <x@news.post.ch>']) {
+			assert.deepEqual(names(isArbitrary(await parse(message({from})))), ['FROM_NAME_BRAND'], from);
+		}
+
+		// (not another bank's, or another domain with the network's name)
+		for (const from of ['Wells Fargo <x@mail.interac.ca>', 'Scotiabank <x@interac-payments.example>']) {
+			assert.deepEqual(names(isArbitrary(await parse(message({from})))), ['FROM_NAME_BRAND'], from);
+		}
+
+		// (a shoemaker named as the accounting service is: its own name)
+		for (const from of ['Xero Shoes <x@shoes.example>', 'XERO SHOES EU <x@shoes.example>']) {
+			assert.deepEqual(names(isArbitrary(await parse(message({from})))), [], from);
+		}
+
+		for (const from of ['Xero <x@mail.example>', 'Xero Billing <x@mail.example>']) {
+			assert.deepEqual(names(isArbitrary(await parse(message({from})))), ['FROM_NAME_BRAND'], from);
+		}
+
 		// (more of a brand's own domains)
 		for (const from of ['PayPal <x@mail.paypal-communication.com>', 'Wells Fargo <x@wellsfargoemail.com>', 'Chase Bank <x@jpmorgansecurities.com>', 'Santander <x@bancosantander.es>', 'Barclays <x@barclayspartnerfinance.com>']) {
 			assert.deepEqual(names(isArbitrary(await parse(message({from})))), [], from);
@@ -651,7 +709,45 @@ describe('isArbitrary', () => {
 		assert.deepEqual(rules('PayPal', 'service_at_paypal_com_k3x9w2p4q7_1a2b3c4d@relay.example'), ['FROM_NAME_BRAND']);
 		assert.deepEqual(rules('PayPal', 'service_at_paypal_com_short_1a2b3c4d@icloud.com'), ['FROM_NAME_BRAND']);
 		assert.deepEqual(rules('PayPal', 'service_at_paypal_internal_k3x9w2p4q7_1a2b3c4d@privaterelay.appleid.com'), ['FROM_NAME_BRAND']);
-		assert.deepEqual(rules('service@paypal.com', 'service_at_billing_example_k3x9w2p4q7_1a2b3c4d@privaterelay.appleid.com'), ['FROM_NAME_OTHER_ADDRESS', 'FROM_NAME_BRAND']);
+		assert.deepEqual(rules('service@paypal.com', 'service_at_billing_example_k3x9w2p4q7_1a2b3c4d@privaterelay.appleid.com'), ['FROM_NAME_BRAND']);
+		// (an address of another sender's in the display name of a message the
+		//  relay sent on still shows another's)
+		assert.deepEqual(rules('service@paypal.com', 'service_at_billing_example_com_k3x9w2p4q7_1a2b3c4d@privaterelay.appleid.com'), ['FROM_NAME_OTHER_ADDRESS', 'FROM_NAME_BRAND']);
+		assert.deepEqual(rules('jane@shop.example.org', 'service_at_billing_example_com_k3x9w2p4q7_1a2b3c4d@privaterelay.appleid.com'), ['FROM_NAME_OTHER_ADDRESS']);
+	});
+
+	it('takes a display name\'s other address for a claim only of a sender that does not pass DMARC', () => {
+		const rules = (name, address, authentication) => isArbitrary({from: {value: [{name, address}]}}, {authentication}).rules.map(rule => rule.name);
+		const pass = {dmarc: {status: {result: 'pass'}}};
+		// (a service that writes for others shows whose message it is: a
+		//  broker's address over a notice, a client's over a payroll's)
+		for (const name of ['advisor@broker.example', 'Jane Doe (jane@client.example)', '"ops@client.example" via Payroll']) {
+			assert.deepEqual(rules(name, 'notices@service.example', pass), [], name);
+			for (const authentication of [undefined, null, {dmarc: {status: {result: 'fail'}}}, {dmarc: {status: {result: 'none'}}}, {dmarc: {status: {result: 'temperror'}}}, {dkim: {aligned: 'service.example'}}]) {
+				assert.deepEqual(rules(name, 'notices@service.example', authentication), ['FROM_NAME_OTHER_ADDRESS'], `${name} ${JSON.stringify(authentication)}`);
+			}
+		}
+
+		// (what such a name claims of a brand still counts)
+		assert.deepEqual(rules('service@paypal.com', 'notices@service.example', pass), ['FROM_NAME_BRAND']);
+		assert.deepEqual(rules('PayPal service@paypal.com', 'notices@service.example', pass), ['FROM_NAME_BRAND']);
+	});
+
+	it('takes the display name of mail a relay that names no sender sent on for the sender\'s', () => {
+		const rules = (name, address, authentication) => isArbitrary({from: {value: [{name, address}]}}, {authentication}).rules.map(rule => rule.name);
+		const pass = {dmarc: {status: {result: 'pass'}}};
+		// (and of a courier's notice it sends under the name of the shop whose
+		//  parcel it carries)
+		for (const [name, address] of [['InPost', 'a1b2c3d4@allegromail.pl'], ['DHL Parcel', 'a1b2c3d4+e5f6@allegromail.pl'], ['Stripe', 'shop-x7k2@anonaddy.me'], ['Amazon.co.uk', 'orders@jane.anonaddy.me'], ['service@paypal.com', 'pay-x7k2@anonaddy.me'], ['Amazon', 'x@dpd.co.uk']]) {
+			assert.deepEqual(rules(name, address, pass), [], name);
+			// (not in mail the relay's domain does not authenticate, or from
+			//  another domain)
+			for (const authentication of [undefined, {dmarc: {status: {result: 'fail'}}}, {dmarc: {status: {result: 'none'}}}]) {
+				assert.ok(rules(name, address, authentication).includes('FROM_NAME_BRAND'), `${name} ${JSON.stringify(authentication)}`);
+			}
+
+			assert.ok(rules(name, 'a1b2c3d4@relay.example', pass).includes('FROM_NAME_BRAND'), name);
+		}
 	});
 
 	it('notes a display name whose brand the subject names too', () => {
@@ -662,6 +758,9 @@ describe('isArbitrary', () => {
 		}]);
 		assert.equal(claim('The contract for Jane is ready to sign', pass)[0].subject, false);
 		assert.equal(claim('Your PayPal receipt', pass)[0].subject, false);
+		// (and whether its address is at a provider of mailboxes, anyone's)
+		assert.equal(claim('The contract for Jane is ready to sign', pass)[0].mailbox, undefined);
+		assert.equal(isArbitrary({from: {value: [{name: 'DocuSign', address: 'someone@gmail.com'}]}, subject: 'The contract is ready'}, {authentication: pass}).rules[0].mailbox, true);
 		// (also in mail that does not authenticate, which its subject counts
 		//  against as well)
 		assert.deepEqual(claim('DocuSign: please sign', {dmarc: {status: {result: 'fail'}}}).map(rule => [rule.name, rule.subject]), [['FROM_NAME_BRAND', true], ['SUBJECT_BRAND', undefined]]);
@@ -709,6 +808,67 @@ describe('isArbitrary', () => {
 		assert.deepEqual(names(isArbitrary(mail, {authentication: failing})), []);
 	});
 
+	it('catches extortion sent as the recipient\'s own address with a wallet to pay into, in any language', async () => {
+		const wallets = ['bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4', '1BoatSLRHtKNngkdXEeobR76b53LETtpyT', 'ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9', 'LaMT348PWRnrqeeWArpwQPbuanpXDZGEUz', 'MQMcJhpWHYVeQArcZR3sBgyPZxxRtnH441', 'TJCnKsPa7y5okkXvQAidZBzqx3QyQ6sxMW', 'bc1p5d7rjq7g6rdk2yhzks9smlaqtedr4dekq08ge8ztwac72sfr9rusxg3297'];
+		const session = (rcpt = 'jane@example.net') => ({envelope: {mailFrom: {address: 'jane@example.net'}, rcptTo: [{address: 'bob@other.example'}, {address: rcpt}]}});
+		const failing = {dmarc: {status: {result: 'none'}}, dkim: {aligned: null}, spf: {status: {result: 'softfail'}}};
+		const check = async (fields, options = {}) => names(isArbitrary(await parse(message({
+			from: 'jane@example.net', to: 'jane@example.net', subject: 'Aviso', ...fields,
+		})), {session: session(), authentication: failing, ...options}));
+		for (const wallet of wallets) {
+			assert.deepEqual(await check({text: `Tengo acceso a su cuenta. Transfiera 900 USD a mi monedero: ${wallet}`}), ['SELF_SPOOF', 'OWN_ADDRESS_EXTORTION'], wallet);
+		}
+
+		const [, rule] = isArbitrary(await parse(message({from: 'Jane <JANE@Example.net>', text: `Wallet: ${wallets[0]}`})), {session: session(), authentication: failing}).rules;
+		assert.deepEqual(rule, {name: 'OWN_ADDRESS_EXTORTION', score: 6, message: 'Sent as the recipient\'s own address without authenticating, with a cryptocurrency wallet to pay into'});
+		// (in the page a reader sees, and where the domain's DMARC check
+		//  failed, which SELF_SPOOF is not counted beside)
+		assert.deepEqual(await check({html: `<p>Ich habe Ihr Konto gehackt.</p><p>Meine Adresse: <b>${wallets[2]}</b></p>`}), ['SELF_SPOOF', 'OWN_ADDRESS_EXTORTION']);
+		assert.deepEqual(await check({text: `Portefeuille : ${wallets[3]}`}, {authentication: {...failing, dmarc: {status: {result: 'fail'}}}}), ['OWN_ADDRESS_EXTORTION']);
+
+		// (not mail with no such address: a cron job's, a scanner's, or a
+		//  form's with a word of a coin or a token of another shape, one of a
+		//  wallet's shape whose checksum is wrong, or one shaped as Ethereum's
+		//  or Monero's, which carry none to check, as a constant quoted from
+		//  code is; nor one in a link, as a tracking token is)
+		for (const text of ['Backup finished: 14 files, 0 errors.', 'Pay 1BoatSLRHtKNngkdXEeobR76b53LETtpyU now.', 'Pay bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t5 now.', 'Contract 0x52908400098527886E0F7030069857D2E4169EE7 deployed.', `Key 4${'8tBcVm9qPz'.repeat(9)}Rk7w saved.`, 'Send 0.05 BTC or else.', 'Build 0x52908400 failed at commit 52908400098527886e0f7030069857d2e4169ee7.', 'Device 3F2A9E1B7C4D5E6F8A9B1C2D3E4F5A6B is back online.', 'Token MERRYCHRISTMASANDHAPPYNEWYEARFRMUS, id LkJ8sd7f6g5h4j3k2l1m9n8b7v6c5x4z3.', `Read https://example.com/t/${wallets[3]} today.`]) {
+			assert.deepEqual(await check({text}), ['SELF_SPOOF'], text);
+		}
+
+		// (nor to another address of the domain than its own, as a site's
+		//  form or its moderation notice is sent; nor to another domain)
+		assert.deepEqual(await check({from: 'wordpress@example.net', text: `Comment: pay ${wallets[0]}`}), ['SELF_SPOOF']);
+		assert.deepEqual(await check({text: `Wallet: ${wallets[0]}`}, {session: session('jane@elsewhere.example')}), []);
+
+		// (nor a note its owner sent to it through a mailbox provider, which
+		//  passes the provider's SPF or DKIM; for a domain with no DMARC record
+		//  and SPF passing, no SELF_SPOOF either)
+		for (const [authentication, expected] of [[{...failing, spf: {status: {result: 'pass'}, domain: 'mailbox.example'}}, []], [{...failing, dkim: {aligned: null, status: {result: 'pass'}}}, ['SELF_SPOOF']]]) {
+			assert.deepEqual(await check({text: `My wallet: ${wallets[0]}`}, {authentication}), expected, JSON.stringify(authentication));
+		}
+
+		// (nor mail that authenticates, a trusted forwarder sealed, the
+		//  domain's own host sent, or that was not checked)
+		for (const authentication of [{dmarc: {status: {result: 'pass'}}}, {dkim: {aligned: 'example.net'}}, {spf: {status: {result: 'pass'}, domain: 'example.net'}}, {...failing, arc: {trusted: true, status: {result: 'pass'}}}]) {
+			assert.deepEqual(await check({text: `Wallet: ${wallets[0]}`}, {authentication}), [], JSON.stringify(authentication));
+		}
+
+		assert.deepEqual(await check({text: `Wallet: ${wallets[0]}`}, {session: {...session(), resolvedClientHostname: 'example.net'}}), []);
+		assert.deepEqual(await check({text: `Wallet: ${wallets[0]}`}, {authentication: undefined}), []);
+		assert.deepEqual(names(isArbitrary(await parse(message({from: 'jane@example.net', text: `Wallet: ${wallets[0]}`})), {authentication: failing})), []);
+	});
+
+	it('takes the address of a wallet extortion asks for, with a valid checksum, as a demand for payment', async () => {
+		const scores = async text => isArbitrary(await parse(message({subject: 'Your account is hacked', text}))).rules.map(rule => [rule.name, rule.score]);
+		for (const wallet of ['ltc1qw508d6qejxtdg4y5r3zarvary0c5xw7kgmn4n9', 'LaMT348PWRnrqeeWArpwQPbuanpXDZGEUz', 'TJCnKsPa7y5okkXvQAidZBzqx3QyQ6sxMW']) {
+			assert.deepEqual(await scores(`My wallet is ${wallet}`), [['SEXTORTION_SUBJECT', 6]], wallet);
+		}
+
+		for (const text of ['Reset it at once.', 'Order LS9000000000000000000000000000 shipped.', 'Ticket TICKETNUMBERWITHOUTANYDIGITSATALLX closed.', 'Hash 0x5290840009852788 logged.', 'Contract 0x52908400098527886E0F7030069857D2E4169EE7 deployed.']) {
+			assert.deepEqual(await scores(text), [['SEXTORTION_SUBJECT', 2]], text);
+		}
+	});
+
 	it('counts a failed DMARC check of the recipient\'s own domain once, unless the message is a bounce', async () => {
 		// (a cron job writing as its owner's domain from a host the domain does
 		//  not name: DMARC_FAIL says it, see calculateAuthScore)
@@ -740,16 +900,48 @@ describe('isArbitrary', () => {
 			assert.deepEqual(check({mailFrom: {address: 'www@host.hosting.example'}, rcptTo}, {...failing, spf: {status: {result}, domain: 'host.hosting.example'}}), [], result);
 		}
 
-		// (a domain with no DMARC record has no failed check to count)
-		for (const result of ['none', 'temperror', 'permerror']) {
+		// (a domain whose DMARC check could not be made has no failed check to
+		//  count)
+		for (const result of ['temperror', 'permerror']) {
 			assert.deepEqual(check({mailFrom: {address: 'root@example.net'}, rcptTo}, {...failing, dmarc: {status: {result}}}), ['SELF_SPOOF'], result);
 		}
+	});
+
+	it('does not count a site\'s own mail to its domain, which publishes no DMARC record, as spoofing', async () => {
+		// (a site's form, a cron job or a list's moderation notice, from the
+		//  site's web host, with an envelope sender SPF does not refuse)
+		const mail = await parse(message({from: 'wordpress@example.net', to: 'owner@example.net', subject: 'New message from your site'}));
+		const rcptTo = [{address: 'owner@example.net'}];
+		const check = ({mailFrom = {address: 'www@web1.hosting.example'}, host = 'web1.hosting.example', spf = 'none', dmarc = 'none'} = {}) => names(isArbitrary(mail, {
+			session: {resolvedClientHostname: host, envelope: {mailFrom, rcptTo}},
+			authentication: {dmarc: {status: {result: dmarc}}, dkim: {aligned: null}, spf: {status: {result: spf}, domain: 'web1.hosting.example'}},
+		}));
+		for (const spf of ['none', 'pass', 'neutral', 'permerror', 'temperror']) {
+			assert.deepEqual(check({spf}), [], spf);
+		}
+
+		assert.deepEqual(check({mailFrom: {address: 'wordpress@example.net'}, host: undefined}), []);
+		// (still spoofing: one SPF refuses, a bounce, one from a rented cloud
+		//  server, as the phishing that claims its reader's own domain is
+		//  sent, or one of a domain that asks for DMARC)
+		for (const spf of ['fail', 'softfail']) {
+			assert.deepEqual(check({spf}), ['SELF_SPOOF'], spf);
+		}
+
+		for (const mailFrom of [{address: ''}, {}]) {
+			assert.deepEqual(check({mailFrom}), ['SELF_SPOOF'], JSON.stringify(mailFrom));
+		}
+
+		assert.deepEqual(check({host: '12.34.56.78.bc.googleusercontent.com'}), ['CLOUD_SERVER', 'SELF_SPOOF']);
+		assert.deepEqual(check({host: 'ec2-1-2-3-4.compute-1.amazonaws.com'}), ['CLOUD_SERVER', 'SELF_SPOOF']);
+		assert.deepEqual(check({dmarc: 'temperror'}), ['SELF_SPOOF']);
 	});
 
 	it('takes a trusted forwarder\'s ARC seal as authentication, and no other seal', async () => {
 		const mail = await parse(message({from: 'ceo@example.net', to: 'team@example.net'}));
 		const session = {envelope: {mailFrom: {address: 'bounce@lists.example'}, rcptTo: [{address: 'team@example.net'}]}};
-		const failing = {dmarc: {status: {result: 'none'}}, dkim: {aligned: null}, spf: {status: {result: 'pass'}, domain: 'lists.example'}};
+		// (from a host its SPF record does not name, so SELF_SPOOF counts)
+		const failing = {dmarc: {status: {result: 'none'}}, dkim: {aligned: null}, spf: {status: {result: 'softfail'}, domain: 'lists.example'}};
 		assert.deepEqual(names(isArbitrary(mail, {session, authentication: {...failing, arc: {status: {result: 'pass'}, sealer: 'lists.example', trusted: true}}})), []);
 		for (const arc of [
 			{status: {result: 'pass'}, sealer: 'attacker.example', trusted: false},
