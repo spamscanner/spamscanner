@@ -163,6 +163,10 @@ function noCreditReason(results, tests) {
 		return 'its display name and its subject claim a brand it is not from';
 	}
 
+	if (fired('FROM_ADDRESS_BRAND') && fired('DECEPTIVE_LINK')) {
+		return 'its From address and its subject claim a brand it is not from, over a link that shows one site and goes to another';
+	}
+
 	if (fired('FROM_NAME_LOOKALIKE')) {
 		return 'its display name writes a brand it is not from with lookalike letters';
 	}
@@ -208,6 +212,47 @@ function limitClassifier(tests, results, most) {
 	if (bayes?.score > most && !claimed && reason) {
 		bayes.score = round(most);
 		bayes.description += ` (at most ${bayes.score} points: ${reason})`;
+	}
+}
+
+// Small signs that say nothing of a message alone (see limitLoneClassifier)
+const HEADER_SIGNS = new Set(['MISSING_DATE', 'MISSING_MESSAGE_ID']);
+
+// The classifier marks no mail as spam alone, where a receiving server
+// checked who sent it (`authentication`): the words of spam are a shop's, a
+// charity's and a server's own notices too, and most mail it is sure of with
+// nothing else found is an offer its reader signed up for, a dispatch note or
+// an alert. Its points then stop half a point short of the threshold, with
+// the points of the small signs any sender's software leaves (a missing Date
+// or Message-ID), so the decision is close and a language model, where one is
+// set up, is asked. What else a message is found with, worth a point or
+// more, counts with it as before: a link, an attachment, a claim on a brand, a listing, the model's
+// verdict. So does failing authentication, for a sender that passes none:
+// its From address is not its own. Not for one that passes SPF or DKIM for
+// another domain: a mailing service's or a forwarder's servers sent it, for a
+// sender that did not set its domain up with them, as most of a small
+// business's mail is sent. Nor is the classifier held back for a sender no
+// name answers for (`unnamedHost`, see isArbitrary): one that does not
+// authenticate as its From domain, from an address with no reverse DNS, as
+// no mailing service, forwarder or company's mail server sends.
+function limitLoneClassifier(tests, results, threshold) {
+	const {authentication} = results;
+	const bayes = tests.find(test => test.name.startsWith('BAYES_') && test.score > 0);
+	if (!authentication || !bayes || results.arbitrary?.unnamedHost) {
+		return;
+	}
+
+	const checks = new Set((authentication.score?.tests || []).map(test => test.name));
+	const passes = authentication.spf?.status?.result === 'pass' || authentication.dkim?.status?.result === 'pass' || checks.has('SPF_PASS') || checks.has('DKIM_PASS');
+	const others = tests.filter(test => test !== bayes);
+	if (others.some(test => test.score >= 1 && !HEADER_SIGNS.has(test.name) && !(passes && checks.has(test.name)))) {
+		return;
+	}
+
+	const most = Math.max(0, threshold - 0.5 - others.reduce((sum, test) => sum + test.score, 0));
+	if (bayes.score > most) {
+		bayes.score = round(most);
+		bayes.description += ` (at most ${bayes.score} points: nothing else was found, and the classifier alone marks no mail as spam)`;
 	}
 }
 
@@ -386,6 +431,8 @@ export function scoreResults(results, options) {
 	if (!noCredit) {
 		limitClassifier(tests, results, scores.bayesSpamAuthenticated);
 	}
+
+	limitLoneClassifier(tests, results, threshold);
 
 	const score = round(tests.reduce((sum, test) => sum + test.score, 0));
 	let action = 'accept';

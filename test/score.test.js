@@ -222,9 +222,11 @@ describe('scoreResults', () => {
 		assert.equal(own.score, 3);
 		assert.equal(own.isSpam, false);
 		assert.equal(own.tests[0].description, 'Classifier spam probability 100.0% (at most 4 points: the sender\'s domain signed it and has no DMARC record)');
-		// (not where the record says the mail fails, nor without the credit)
-		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: {...signed, dmarc: {status: {result: 'fail'}}}}).score, 5.25);
-		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: signed}, {scores: {DKIM_PASS: 0}}).score, 5.75);
+		// (not where the record says the mail fails, nor without the credit:
+		//  there the classifier alone stops short of the threshold, see below)
+		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: {...signed, dmarc: {status: {result: 'fail'}}}}).score, 4.5);
+		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: signed}, {scores: {DKIM_PASS: 0}}).score, 4.5);
+		assert.equal(scoreResults({...results, authentication: {...signed, dmarc: {status: {result: 'fail'}}}}).score, 6.75);
 		assert.equal(scoreResults({classification: {probability: 0.9995}}).score, DEFAULT_SCORES.bayesSpam);
 		// (nor a pass that earns no DMARC_PASS, as one that rests on a
 		//  signature of part of the body does)
@@ -286,12 +288,108 @@ describe('scoreResults', () => {
 		// (not mail the check was made for, or one that earns no credit: sent
 		//  straight from a rented cloud server)
 		for (const result of ['none', 'fail', 'permerror']) {
-			assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: {dmarc: {status: {result}}, score: {tests: []}}}).score, DEFAULT_SCORES.bayesSpam, result);
+			const checked = {dmarc: {status: {result}}, score: {tests: []}};
+			assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: checked, attachments: [{type: 'html_attachment', message: 'HTML attachment stock.html'}]}).score, DEFAULT_SCORES.bayesSpam + 1, result);
 		}
 
 		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: unchecked, arbitrary: {rules: [{name: 'CLOUD_SERVER', score: 5, message: 'Sent straight from a rented cloud server'}]}}).score, DEFAULT_SCORES.bayesSpam + 5);
 	});
 
+	it('does not mark mail a server checked the sender of as spam on the classifier\'s word alone', () => {
+		const sure = {probability: 0.9995};
+		const tests = names => ({score: {tests: names.map(([name, score]) => ({name, score}))}});
+		// (nothing else found: half a point short of the threshold, whatever
+		//  the sender passes or has no record for)
+		const none = {spf: {status: {result: 'none'}}, dmarc: {status: {result: 'none'}}, ...tests([])};
+		const alone = scoreResults({classification: sure, authentication: none});
+		assert.equal(alone.score, 4.5);
+		assert.equal(alone.isSpam, false);
+		assert.deepEqual(alone.tests, [{name: 'BAYES_999', score: 4.5, description: 'Classifier spam probability 100.0% (at most 4.5 points: nothing else was found, and the classifier alone marks no mail as spam)'}]);
+		assert.equal(scoreResults({classification: sure, authentication: none}, {threshold: 6}).score, 5.5);
+		// (the small signs any sender's software leaves count toward it, and
+		//  do not mark the message with it)
+		const signs = [{name: 'MISSING_MESSAGE_ID', score: 0.5, message: 'No Message-ID header'}, {name: 'MISSING_DATE', score: 0.5, message: 'No Date header'}];
+		const bare = scoreResults({classification: sure, authentication: none, arbitrary: {rules: signs}});
+		assert.equal(bare.score, 4.5);
+		assert.equal(bare.tests[0].score, 3.5);
+		// (so many of them that nothing is left for it)
+		assert.equal(scoreResults({classification: sure, authentication: none, arbitrary: {rules: signs}}, {threshold: 1}).tests[0].score, 0);
+
+		// (a mailing service's or a forwarder's servers sent it, for a domain
+		//  not set up with them: failing DMARC is no finding of its own there)
+		const service = {
+			spf: {status: {result: 'pass'}}, dkim: {status: {result: 'pass'}}, dmarc: {status: {result: 'fail'}}, ...tests([['DKIM_PASS', -0.5], ['SPF_PASS', -0.5], ['DMARC_FAIL', 1]]),
+		};
+		assert.equal(scoreResults({classification: sure, authentication: service}).score, 4.5);
+		const strict = {spf: {status: {result: 'pass'}}, dmarc: {status: {result: 'fail'}}, ...tests([['SPF_PASS', -0.5], ['DMARC_FAIL', 3.5]])};
+		const sent = scoreResults({classification: sure, authentication: strict});
+		assert.equal(sent.score, 4.5);
+		assert.equal(sent.tests.find(test => test.name === 'BAYES_999').score, 1.5);
+		// (by its credit alone, of results with no status)
+		assert.equal(scoreResults({classification: sure, authentication: tests([['DKIM_PASS', -0.5], ['DMARC_FAIL', 3.5]])}).isSpam, false);
+		assert.equal(scoreResults({classification: sure, authentication: {dkim: {status: {result: 'pass'}}, ...tests([['DMARC_FAIL', 3.5]])}}).isSpam, false);
+
+		// (a sender that passes nothing and fails: its From address is not its
+		//  own, and the classifier's word counts with that)
+		const forged = {
+			spf: {status: {result: 'softfail'}}, dkim: {status: {result: 'none'}}, dmarc: {status: {result: 'fail'}}, ...tests([['DMARC_FAIL', 3.5]]),
+		};
+		assert.equal(scoreResults({classification: sure, authentication: forged}).score, DEFAULT_SCORES.bayesSpam + 3.5);
+		assert.equal(scoreResults({classification: sure, authentication: {spf: {status: {result: 'softfail'}}, ...tests([['SPF_SOFTFAIL', 1]])}}).isSpam, true);
+
+		// (anything else found counts with it as before: a link, a claim on a
+		//  brand, a language model's verdict)
+		const found = [
+			{phishing: [{type: 'deceptive_link', message: 'Link shows a.example but goes to b.example'}]},
+			{arbitrary: {rules: [{name: 'SUBJECT_BRAND', score: 3, message: 'The subject names a brand'}]}},
+			{llm: {verdict: 'spam', confidence: 0.9, provider: 'ollama'}},
+		];
+		for (const finding of found) {
+			const result = scoreResults({classification: sure, authentication: service, ...finding});
+			assert.equal(result.tests[0].score, DEFAULT_SCORES.bayesSpam, JSON.stringify(finding));
+			assert.equal(result.isSpam, true, JSON.stringify(finding));
+		}
+
+		// (of results with no points of their own)
+		assert.equal(scoreResults({classification: sure, authentication: {spf: {status: {result: 'pass'}}}}).score, 4.5);
+		// (nor is it held back for a sender no name answers for)
+		assert.equal(scoreResults({classification: sure, authentication: none, arbitrary: {rules: [], unnamedHost: true}}).score, DEFAULT_SCORES.bayesSpam);
+		assert.equal(scoreResults({classification: sure, authentication: none, arbitrary: {rules: [], unnamedHost: false}}).score, 4.5);
+
+		// (not a finding worth less than a point: a language model that is
+		//  all but unsure)
+		const unsure = scoreResults({classification: sure, authentication: none, llm: {verdict: 'spam', confidence: 0.05, provider: 'ollama'}});
+		assert.equal(unsure.isSpam, false);
+		assert.equal(unsure.score, 4.5);
+
+		// (a classifier that says ham, and a scan no server checked the sender
+		//  of, are as they were)
+		assert.equal(scoreResults({classification: {probability: 0.001}, authentication: none}).score, -DEFAULT_SCORES.bayesHam);
+		assert.equal(scoreResults({classification: sure}).isSpam, true);
+		assert.equal(scoreResults({classification: sure, authentication: null}).isSpam, true);
+	});
+
+	it('gives a message whose From address and subject claim a brand no credit over a link that shows one site and goes to another', () => {
+		const passing = {score: {tests: [{name: 'SPF_PASS', score: -0.5}, {name: 'DMARC_PASS', score: -1.5}]}};
+		const rule = {name: 'FROM_ADDRESS_BRAND', score: 2, message: 'The From address and the subject name "american express" but the message is from billing.example'};
+		const link = {type: 'deceptive_link', message: 'Link shows a.example but goes to b.example'};
+		const claimed = scoreResults({
+			classification: {probability: 0.03}, authentication: passing, phishing: [link], arbitrary: {rules: [rule]},
+		});
+		assert.equal(claimed.score, 5);
+		assert.equal(claimed.isSpam, true);
+		assert.ok(claimed.tests.every(test => test.score >= 0));
+		assert.ok(claimed.tests.some(test => test.description.endsWith('(no credit: its From address and its subject claim a brand it is not from, over a link that shows one site and goes to another)')));
+		// (the address and the subject alone keep the credit, and the
+		//  classifier is still held back: a service's address for one of its
+		//  customers is named so too)
+		const service = scoreResults({classification: {probability: 0.9995}, authentication: passing, arbitrary: {rules: [rule]}});
+		assert.equal(service.tests[0].score, DEFAULT_SCORES.bayesSpamAuthenticated);
+		assert.equal(service.score, 4);
+		assert.equal(service.isSpam, false);
+		// (nor does the link alone take it)
+		assert.equal(scoreResults({classification: {probability: 0.03}, authentication: passing, phishing: [link]}).isSpam, false);
+	});
 	it('gives a message whose display name writes a brand with lookalike letters no credit, so it is spam', () => {
 		const results = {
 			classification: {probability: 0.001},

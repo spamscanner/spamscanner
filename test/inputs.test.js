@@ -89,7 +89,10 @@ describe('the session and the authentication results a server already has', () =
 		const sure = scoreResults({...results, classification: {probability: 0.9995}});
 		assert.deepEqual(sure.tests.map(test => [test.name, test.score]), [['BAYES_999', 4]]);
 		assert.equal(sure.isSpam, false);
-		assert.equal(scoreResults({...results, classification: {probability: 0.9995}, authentication: {...results.authentication, dmarc: {status: {result: 'none'}}}}).isSpam, true);
+		// (nor for mail the check was made for, with nothing else found)
+		const checked = scoreResults({...results, classification: {probability: 0.9995}, authentication: {...results.authentication, dmarc: {status: {result: 'none'}}}});
+		assert.deepEqual(checked.tests.map(test => [test.name, test.score]), [['BAYES_999', 4.5]]);
+		assert.equal(checked.isSpam, false);
 	});
 });
 

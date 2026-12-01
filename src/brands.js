@@ -103,8 +103,8 @@ const POST_COMPOUND = /post-\p{L}/u;
 const GOVERNMENT = /\.go(?:b|v|vt)?\.[a-z]{2}$|\.gov$/;
 
 // (Belgium's "com.be" is no suffix of its own, so Amazon's domain there is listed)
-const AMAZON = ['amazon', 'amazon.com.be', 'amazonaws', 'amazonses', 'amazonpay', 'amazonbusiness', 'aws', 'audible', 'primevideo', 'asurion'];
-const MICROSOFT = ['microsoft', 'microsoftonline', 'microsoft365', 'microsoftstore', 'microsoftemail', 'microsoftstoreemail', 'microsoftrewards', 'office', 'office365', 'outlook', 'live', 'hotmail', 'msn', 'skype', 'xbox', 'sharepoint', 'sharepointonline', 'onmicrosoft', 'azure', 'bing', 'powerapps'];
+const AMAZON = ['amazon', 'amazon.com.be', 'amazonaws', 'amazonses', 'amazonpay', 'amazonbusiness', 'aws', 'audible', 'primevideo', 'asurion', 'veeqo'];
+const MICROSOFT = ['microsoft', 'microsoftonline', 'microsoft365', 'microsoftstore', 'microsoftemail', 'microsoftstoreemail', 'microsoftrewards', 'office', 'office365', 'outlook', 'live', 'hotmail', 'msn', 'skype', 'xbox', 'sharepoint', 'sharepointonline', 'onmicrosoft', 'azure', 'bing', 'powerapps', 'github'];
 const ALIBABA = ['alibaba', 'alibaba-inc', 'alibabacloud', 'alibabagroup', 'aliyun', 'aliexpress', 'alipay', 'taobao', 'tmall', '1688'];
 const DHL = ['dhl', 'dhlparcel', 'dhlecommerce', 'dhlecs', 'dhl-news', 'dpdhl', 'deutschepost'];
 const DPD = ['dpd', 'dpdgroup', 'dpdlocal', 'dpdpredict', 'geopost', 'chronopost', 'seur', 'brt'];
@@ -175,7 +175,7 @@ const BRANDS = [
 	['whatsapp', ['whatsapp', 'facebookmail', 'meta', 'metamail']],
 	['meta', ['meta', 'metamail', 'facebook', 'facebookmail', 'instagram', 'fb.com', 'workplace.com'], qualified('meta', String.raw`for\s+business|business(?:\s+(?:suite|support|help(?:\s+cent(?:er|re))?))?|support|platforms?|ads(?:\s+(?:manager|support|team))?|verified|pay|security|accounts?\s+cent(?:er|re)|copyright|privacy|help\s+cent(?:er|re)`)],
 	[['linkedin', '领英'], ['linkedin']],
-	['dropbox', ['dropbox', 'dropboxmail', 'hellosign']],
+	['dropbox', ['dropbox', 'dropboxmail', 'hellosign', 'hellofax']],
 	['adobe', ['adobe', 'adobesystems', 'adobesign', 'echosign', 'adobelogin', 'behance'], null, /\badobe\s+(?:animal|veterinary|creek|house|homes?|realty|ranch|inn|books?|gallery|cafe|grill|hacienda|springs|walls)\b/],
 	['google', ['google', 'googlegroups', 'googlemail', 'gmail', 'withgoogle', 'youtube'], null, /\bgoogle developers? groups?\b/],
 	['gmail', ['google', 'googlemail', 'gmail']],
@@ -202,7 +202,8 @@ const BRANDS = [
 	['wise', ['wise', 'transferwise'], qualified('wise', 'business|support|payments?|accounts?|security|transfers?|plc|europe')],
 	['revolut', ['revolut']],
 	['klarna', ['klarna']],
-	['venmo', ['venmo']],
+	// (Synchrony issues the Venmo credit card and writes of it)
+	['venmo', ['venmo', 'synchrony']],
 	['cash app', ['cash.app', 'square', 'squareup', 'block.xyz']],
 	['afterpay', ['afterpay', 'clearpay', 'squareup', 'block.xyz']],
 	['payoneer', ['payoneer']],
@@ -257,7 +258,7 @@ const BRANDS = [
 	['citibank', ['citi', 'citibank', 'citicards', 'citigroup', 'citibankonline', 'banamex', 'citibanamex']],
 	['pnc', ['pnc', 'pncbank'], qualified('pnc', String.raw`bank|alerts?|online|financial|virtual\s+wallet`), null, true],
 	['truist', ['truist']],
-	[['td bank', 'td canada trust'], ['td', 'tdbank', 'tdcanadatrust', 'tdameritrade', 'tdnewissues', E_TRANSFER]],
+	[['td bank', 'td canada trust'], ['td', 'tdbank', 'tdcanadatrust', 'tdameritrade', 'tdnewissues', 'email-td', E_TRANSFER]],
 	['navy federal', ['navyfederal']],
 	['usaa', ['usaa']],
 	['charles schwab', ['schwab', 'aboutschwab']],

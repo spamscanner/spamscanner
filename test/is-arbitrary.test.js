@@ -82,7 +82,7 @@ describe('isArbitrary', () => {
 	it('passes ordinary mail', async () => {
 		const result = isArbitrary(await parse(message({subject: 'Lunch on Thursday', text: 'See you at noon.'})));
 		assert.deepEqual(result, {
-			isArbitrary: false, score: 0, reasons: [], rules: [], category: null,
+			isArbitrary: false, score: 0, reasons: [], rules: [], category: null, unnamedHost: false,
 		});
 	});
 
@@ -716,6 +716,127 @@ describe('isArbitrary', () => {
 		assert.deepEqual(rules('jane@shop.example.org', 'service_at_billing_example_com_k3x9w2p4q7_1a2b3c4d@privaterelay.appleid.com'), ['FROM_NAME_OTHER_ADDRESS']);
 	});
 
+	it('reads the display name of mail a relay sent on under an address that names no sender for no claim, or against the sender the name ends with', () => {
+		const pass = {dmarc: {status: {result: 'pass'}}};
+		const fail = {dmarc: {status: {result: 'fail'}}};
+		const rules = (name, address, authentication = pass) => isArbitrary({from: {value: [{name, address}]}}, {authentication}).rules.map(rule => rule.name);
+		// (DuckDuckGo's address for all the mail it sends on)
+		assert.deepEqual(rules('Adobe Acrobat (via duck.com)', 'forwarded-by@duck.com'), []);
+		assert.deepEqual(rules('Adobe Acrobat (via duck.com)', 'Forwarded-By@duck.com'), []);
+		assert.deepEqual(rules('Adobe Acrobat (via duck.com)', 'forwarded-by@duck.com', fail), ['FROM_NAME_BRAND']);
+		// (not a user's own address there, or one that names a sender it
+		//  cannot be read against)
+		assert.deepEqual(rules('PayPal Security', 'jane@duck.com'), ['FROM_NAME_BRAND']);
+		assert.deepEqual(rules('PayPal', 'service_at_billing.example_jane@duck.com'), ['FROM_NAME_BRAND']);
+		assert.deepEqual(rules('PayPal', 'service_at_billing.example.org_jane@duck.com'), ['FROM_NAME_BRAND']);
+
+		// (SimpleLogin's and Proton Pass's letters of their own, with the
+		//  sender's address at the end of the name)
+		for (const [name, address] of [
+			['NameCheap.com Support - support at namecheap.com', 'teknzykpvbiviwxmqmcugvj@simplelogin.co'],
+			['FedEx Office - fedexoffice at message.fedex.com', 'osulvajxarlynywupqnggiczokqwkeugmxckyhlahjhy@simplelogin.co'],
+			['PayPal - service at paypal.com', 'abcdefghijklmnopqrstuvwx@passmail.net'],
+			['PayPal - customer-service-department at mail.paypal.com', 'customer-service-department_at_mail_paypal_co_abcdefg@simplelogin.co'],
+		]) {
+			assert.deepEqual(rules(name, address), [], name);
+			assert.deepEqual(rules(name, address, fail), ['FROM_NAME_BRAND'], name);
+		}
+
+		// (another sender's, the last the name ends with, none, or no domain)
+		for (const name of ['PayPal - service at billing.example.org', 'PayPal - x at paypal.com - x at billing.example.org', 'PayPal', 'PayPal - service at paypal.internal']) {
+			assert.deepEqual(rules(name, 'abcdefghijklmnopqrstuvwx@simplelogin.co'), ['FROM_NAME_BRAND'], name);
+		}
+
+		// (nor under an alias its user named, who writes its display name too,
+		//  or an address that is no such relay's)
+		for (const address of ['paypal.support123@simplelogin.co', 'billing.mango42@passmail.net', 'shortletters@simplelogin.co', 'news@relay.example']) {
+			assert.deepEqual(rules('PayPal Security - service at paypal.com', address), ['FROM_NAME_BRAND'], address);
+		}
+
+		assert.deepEqual(isArbitrary({from: {value: [{address: 'abcdefghijklmnopqrstuvwx@simplelogin.co'}]}}, {authentication: pass}).rules, []);
+	});
+	it('tells a sender no name answers for: one that does not authenticate, from an address with no reverse DNS', () => {
+		const mail = {from: {value: [{address: 'offers@shop.example'}]}};
+		const unnamed = (authentication, session) => isArbitrary(mail, {authentication, session}).unnamedHost;
+		const none = {dmarc: {status: {result: 'none'}}, spf: {status: {result: 'pass'}}};
+		assert.equal(unnamed(none, {remoteAddress: '192.0.2.1'}), true);
+		assert.equal(unnamed(none), true);
+		// (not one with a name, one that passes DMARC or that its own domain
+		//  signed, or a scan with no authentication results)
+		assert.equal(unnamed(none, {remoteAddress: '192.0.2.1', resolvedClientHostname: 'mail.shop.example'}), false);
+		assert.equal(unnamed({dmarc: {status: {result: 'pass'}}}, {remoteAddress: '192.0.2.1'}), false);
+		assert.equal(unnamed({dmarc: {status: {result: 'none'}}, dkim: {aligned: 'shop.example'}}, {remoteAddress: '192.0.2.1'}), false);
+		assert.equal(unnamed(null, {remoteAddress: '192.0.2.1'}), false);
+		assert.equal(isArbitrary(mail).unnamedHost, false);
+	});
+
+	it('reads no claim in the display name of a message its sender wrote to its own address alone', () => {
+		const pass = {dmarc: {status: {result: 'pass'}}};
+		const mail = {from: {value: [{name: 'Microsoft Outlook', address: 'jane@customer.example'}]}, subject: 'Microsoft Outlook Test Message'};
+		const rules = (rcptTo, authentication = pass) => isArbitrary(mail, {authentication, session: {envelope: {mailFrom: {address: 'jane@customer.example'}, rcptTo}}}).rules.map(rule => rule.name);
+		assert.deepEqual(rules([{address: 'Jane@Customer.example'}]), []);
+		assert.deepEqual(rules([{address: 'jane@customer.example'}, {address: 'JANE@customer.example'}]), []);
+		// (not with another recipient, whose it is to judge, to another
+		//  address, without a recipient, or in mail that does not pass DMARC)
+		assert.deepEqual(rules([{address: 'jane@customer.example'}, {address: 'joe@other.example'}]), ['FROM_NAME_BRAND']);
+		assert.deepEqual(rules([{address: 'joe@customer.example'}]), ['FROM_NAME_BRAND']);
+		assert.deepEqual(rules([]), ['FROM_NAME_BRAND']);
+		assert.deepEqual(rules([null, {}, {address: 42}], null), ['FROM_NAME_BRAND']);
+		assert.deepEqual(rules('jane@customer.example', null), ['FROM_NAME_BRAND']);
+		assert.deepEqual(isArbitrary(mail, {authentication: pass}).rules.map(rule => rule.name), ['FROM_NAME_BRAND']);
+		assert.ok(rules([{address: 'jane@customer.example'}], {dmarc: {status: {result: 'fail'}}}).includes('FROM_NAME_BRAND'));
+	});
+	it('takes a From address and a subject that name a brand of two words or more for a claim on it, in mail that passes DMARC', () => {
+		const pass = {dmarc: {status: {result: 'pass'}}};
+		const amex = '【American_Express】ご請求金額確定のご案内';
+		const found = (address, {name, subject = amex, authentication = pass, session} = {}) => isArbitrary({from: {value: [{name, address}]}, subject}, {authentication, session}).rules.filter(rule => rule.name.startsWith('FROM_')).map(rule => [rule.name, rule.message]);
+		const message = 'The From address and the subject name "american express" but the message is from ajtrfr.asia';
+		assert.deepEqual(found('AmericanExpress@ajtrfr.asia'), [['FROM_ADDRESS_BRAND', message]]);
+		assert.deepEqual(found('AmericanExpress-japan@ajtrfr.asia', {name: ''}), [['FROM_ADDRESS_BRAND', message]]);
+		assert.deepEqual(found('myamextravel.americanexpress.com@ajtrfr.asia', {subject: 'American Express: your statement'}), [['FROM_ADDRESS_BRAND', message]]);
+		assert.deepEqual(found('wellsfargo@ajtrfr.asia', {name: 'Billing Team', subject: 'Wells Fargo alert'}).map(rule => rule[0]), ['FROM_ADDRESS_BRAND']);
+		// (not without the brand in the subject, or with another there)
+		assert.deepEqual(found('AmericanExpress@ajtrfr.asia', {subject: 'Hello'}), []);
+		assert.deepEqual(found('AmericanExpress@ajtrfr.asia', {subject: 'Wells Fargo alert'}), []);
+		// (nor in mail that does not pass DMARC, which SUBJECT_BRAND reads)
+		assert.deepEqual(found('AmericanExpress@ajtrfr.asia', {authentication: null}), []);
+		assert.deepEqual(found('AmericanExpress@ajtrfr.asia', {authentication: {dmarc: {status: {result: 'fail'}}}}), []);
+		// (the brand's own address, a brand of one word, which is where a
+		//  shop reads its marketplace's mail, a name that is no brand's, the
+		//  part after a "+", or a name past the length of a mailbox's)
+		for (const [address, subject] of [
+			['AmericanExpress@welcome.americanexpress.com', amex],
+			['amazon@shop.example', 'Your Amazon order'],
+			['paypal@shop.example', 'PayPal receipt'],
+			['billing@shop.example', amex],
+			['jane+americanexpress@shop.example', amex],
+			[`${'x'.repeat(64)}.americanexpress@shop.example`, amex],
+		]) {
+			assert.deepEqual(found(address, {subject}), [], address);
+		}
+
+		// (nor twice where the display name claims a brand, or shows an
+		//  address; nor in a message its sender wrote to its own address)
+		assert.deepEqual(found('AmericanExpress@ajtrfr.asia', {name: 'American Express', subject: 'American Express'}).map(rule => rule[0]), ['FROM_NAME_BRAND']);
+		assert.deepEqual(found('AmericanExpress@ajtrfr.asia', {name: 'service@paypal.com'}).map(rule => rule[0]), ['FROM_NAME_BRAND']);
+		const session = {envelope: {mailFrom: {address: 'bankofamerica@customer.example'}, rcptTo: [{address: 'bankofamerica@customer.example'}]}};
+		assert.deepEqual(found('bankofamerica@customer.example', {session, subject: 'Bank of America test'}), []);
+		assert.deepEqual(found('bankofamerica@customer.example', {subject: 'Bank of America test'}).map(rule => rule[0]), ['FROM_ADDRESS_BRAND']);
+	});
+	it('takes the domains of a brand\'s own services and partners for its own', () => {
+		const pass = {dmarc: {status: {result: 'pass'}}};
+		for (const [name, address] of [
+			['Venmo Credit Card', 'customer.service@servicing.synchrony.com'],
+			['Amazon Veeqo', 'hello@veeqo.com'],
+			['Dropbox Fax', 'noreply@mail.hellofax.com'],
+			['TD Canada Trust', 'email@e.email-td.com'],
+			['microsoft-github-policy-service[bot]', 'notifications@github.com'],
+		]) {
+			assert.deepEqual(isArbitrary({from: {value: [{name, address}]}}, {authentication: pass}).rules, [], name);
+			assert.deepEqual(isArbitrary({from: {value: [{name, address: 'notice@billing.example'}]}}, {authentication: pass}).rules.map(rule => rule.name), ['FROM_NAME_BRAND'], name);
+		}
+	});
+
 	it('takes a display name\'s other address for a claim only of a sender that does not pass DMARC', () => {
 		const rules = (name, address, authentication) => isArbitrary({from: {value: [{name, address}]}}, {authentication}).rules.map(rule => rule.name);
 		const pass = {dmarc: {status: {result: 'pass'}}};
@@ -965,7 +1086,7 @@ describe('isArbitrary', () => {
 
 	it('takes no message or options for none', () => {
 		assert.deepEqual(isArbitrary(null, null), {
-			isArbitrary: false, score: 0, reasons: [], rules: [], category: null,
+			isArbitrary: false, score: 0, reasons: [], rules: [], category: null, unnamedHost: false,
 		});
 		assert.equal(isArbitrary().score, 0);
 	});

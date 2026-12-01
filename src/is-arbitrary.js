@@ -432,16 +432,59 @@ const RELAYS = [
 	// domain into another's ("..._paypal_co"), so only a shorter one is read.
 	/^(?=.{1,44}_[a-z]{5,10}@)[^@]{1,64}_at_([a-z\d_-]{1,255})_[a-z]{5,10}@(?:simplelogin\.co|passmail\.net)$/,
 ];
+// (SimpleLogin and Proton Pass write the sender's address at the end of the
+//  display name too, "Shop News - news at shop.example.com", which names it
+//  where the address they send from does not: letters of their own for a
+//  sender whose address would not fit. Only under an address they make
+//  themselves, twenty letters or more or one that ends as theirs do: an
+//  alias its user names, and writes any display name over, ends in a word
+//  after a ".")
+const RELAY_NAMED = /^(?:[a-z]{20,64}|[^@]{1,64}_at_[^@]{1,255}_[a-z]{5,10})@(?:simplelogin\.co|passmail\.net)$/;
+const NAMED_SENDER = /\s-\s[^\s@]{1,64} at ([a-z\d.-]{1,255})$/;
 const passesDmarc = authentication => authentication?.dmarc?.status?.result === 'pass';
-function relayedDomain(address, authentication) {
+function relayedDomain(address, authentication, name = '') {
 	if (!passesDmarc(authentication)) {
 		return undefined;
 	}
 
 	const lower = address.toLowerCase();
 	const [, named] = RELAYS.map(relay => lower.match(relay)).find(Boolean) ?? [];
-	const domain = named?.includes('.') ? named : named?.replaceAll('_', '.');
+	const shown = named === undefined && RELAY_NAMED.test(lower) ? name.toLowerCase().match(NAMED_SENDER)?.[1] : undefined;
+	const domain = shown ?? (named?.includes('.') ? named : named?.replaceAll('_', '.'));
 	return domain !== undefined && parseDomain(domain).isIcann ? domain : undefined;
+}
+
+// The brand a From address is named for, of a sender that is not the brand,
+// in a message whose subject names that brand too: with no brand in the
+// display name, or no display name, the name before the "@" says whose the
+// message is, "AmericanExpress@" and "myaccount.americanexpress.com@" of a
+// domain bought to send it. Only in mail that passes DMARC, which
+// SUBJECT_BRAND does not read; only a brand of two words or more, which no
+// mailbox is named by chance (a shop's "amazon@" is where it reads its
+// marketplace's mail); and not the part after a "+". A service's address for
+// one of its customers is named so too ("wellsfargo@" at a hiring service's
+// domain), so the rule marks nothing alone: with a link that shows one site
+// and goes to another the message earns no credit (see scoreResults). Not
+// read (`skip`) under a display name that names a brand or shows an address,
+// or in a message its sender wrote to its own address alone. The rule as hit
+// takes it, or none.
+const MAX_LOCAL = 64;
+function addressRules(address, sender, inSubject, skip) {
+	if (skip.some(Boolean)) {
+		return [];
+	}
+
+	const {small, brands} = brandsIn(address.slice(0, address.lastIndexOf('@')).split('+')[0].slice(0, MAX_LOCAL));
+	const brand = brands.find(entry => entry.brand.includes(' ') && !isOfficial(entry, sender, small) && inSubject.some(other => other.names === entry.names));
+	return brand ? [['FROM_ADDRESS_BRAND', 2, `The From address and the subject name "${brand.brand}" but the message is from ${registrableDomain(address.slice(address.lastIndexOf('@') + 1))}`, 'PHISHING']] : [];
+}
+
+// Whether no name answers for a message's sender: it does not authenticate as
+// its From domain, and its address has no forward-confirmed name. No mailing
+// service or forwarder sends so, and the classifier's word on such mail counts
+// alone (see scoreResults).
+function isUnnamedHost(session, authentication) {
+	return Boolean(authentication) && !session.resolvedClientHostname && !authenticates(authentication);
 }
 
 // Relays that send a message on under an address of their own that names no
@@ -451,9 +494,32 @@ function relayedDomain(address, authentication) {
 // it claims no brand. Nor does a courier's notice of a parcel that it sends
 // under the name of the shop it carries for (DPD's in the United Kingdom,
 // which writes "Amazon" over its notice of a parcel from Amazon).
+// So does the address DuckDuckGo's Email Protection sends mail on from when
+// it names no sender, "forwarded-by@duck.com" (one that names it is read
+// against that sender, see RELAYS; any other address at duck.com is its
+// user's own, and claims what its display name says).
 const UNNAMED_RELAYS = new Set(['allegromail.pl', 'anonaddy.me', 'dpd.co.uk']);
+const UNNAMED_ADDRESSES = new Set(['forwarded-by@duck.com']);
 // (the display name read for what it claims: none of such a relay's)
 const shownName = (from, relay) => (typeof from.name === 'string' && !relay ? from.name : '');
+
+// Whose a message is and the display name read for what it claims: the
+// sender a privacy relay names in its address (`relayed`), whether the
+// message is one its sender wrote to its own address alone (`toItself`: with
+// another recipient it is that reader's to judge), and the
+// name as `written`: none of an unnamed relay's that passes DMARC, nor of a
+// message to its own address that does, which claims nothing (the test
+// message a mail program sends as "Microsoft Outlook" from the account it was
+// set up for; what claims its reader's address without passing is
+// SELF_SPOOF's).
+function nameOf(from, session, authentication) {
+	const relayed = relayedDomain(from.address, authentication, typeof from.name === 'string' ? from.name : '');
+	const own = from.address.toLowerCase();
+	const rcptTo = Array.isArray(session.envelope?.rcptTo) ? session.envelope.rcptTo : [];
+	const toItself = rcptTo.length > 0 && rcptTo.every(rcpt => String(rcpt?.address).toLowerCase() === own);
+	const unnamed = relayed === undefined && (UNNAMED_RELAYS.has(session.originalFromAddressRootDomain) || UNNAMED_ADDRESSES.has(own));
+	return {relayed, toItself, written: shownName(from, passesDmarc(authentication) && (unnamed || toItself))};
+}
 
 // The default names of rented cloud servers (Google Cloud's and Amazon EC2's),
 // which a company's mail server does not keep: mail sent straight from one
@@ -692,7 +758,7 @@ function sextortionPoints(subject, text, html) {
  * @param {object} [options.session] - see buildSessionInfo
  * @param {object} [options.authentication] - result of authenticate(), if run
  * @param {Date} [options.now]
- * @returns {{isArbitrary: boolean, score: number, reasons: string[], rules: Array<{name: string, score: number, message: string, subject?: boolean, mailbox?: boolean}>, category: string|null}}
+ * @returns {{isArbitrary: boolean, score: number, reasons: string[], rules: Array<{name: string, score: number, message: string, subject?: boolean, mailbox?: boolean}>, category: string|null, unnamedHost: boolean}}
  *   (`subject`: of FROM_NAME_BRAND, whether the subject names the brand too;
  *   `mailbox`: whether the From domain is a provider of mailboxes)
  */
@@ -758,12 +824,9 @@ export function isArbitrary(mail, options) {
 	if (from) {
 		const fromRoot = session.originalFromAddressRootDomain;
 		const passes = passesDmarc(authentication);
-		const written = shownName(from, passes && UNNAMED_RELAYS.has(fromRoot));
-		const name = written.toLowerCase();
-		// (the sender a privacy relay names in its address is whose the
-		//  message is)
-		const relayed = relayedDomain(from.address, authentication);
+		const {relayed, toItself, written} = nameOf(from, session, authentication);
 		const sender = relayed ?? session.originalFromAddressDomain;
+		const name = written.toLowerCase();
 		const claimed = name.match(NAMED_ADDRESS);
 		// (not of a sender that passes DMARC, but a relay's: a service that
 		//  writes for others shows whose message it is, a broker's address over
@@ -845,7 +908,8 @@ export function isArbitrary(mail, options) {
 			hit('RECIPIENT_DOMAIN_LURE', 2.5, `The From address or the subject starts with the recipient's domain (${lure}), but the message does not authenticate`, 'PHISHING');
 		}
 
-		for (const rule of ownDomainRules(session, authentication, from, () => `${text.slice(0, 50_000)}\n${visibleText(html.slice(0, 100_000)).text}`)) {
+		const addressed = addressRules(from.address, sender, inSubject.brands, [!passes, brands.length > 0, claimed, toItself]);
+		for (const rule of [...addressed, ...ownDomainRules(session, authentication, from, () => `${text.slice(0, 50_000)}\n${visibleText(html.slice(0, 100_000)).text}`)]) {
 			hit(...rule);
 		}
 	}
@@ -869,5 +933,6 @@ export function isArbitrary(mail, options) {
 		reasons: rules.map(rule => rule.name),
 		rules,
 		category,
+		unnamedHost: isUnnamedHost(session, authentication),
 	};
 }
