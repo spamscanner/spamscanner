@@ -198,7 +198,7 @@ describe('scoreResults', () => {
 		assert.equal(DEFAULT_SCORES.bayesSpamAuthenticated, 4);
 		// (alone, and with a display name that shows another's address)
 		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: passing}).score, 1.5);
-		assert.equal(scoreResults({...results, attachments: [], arbitrary: {rules: [{name: 'FROM_NAME_BRAND', score: 2, message: 'Display name says a brand'}]}}).isSpam, false);
+		assert.equal(scoreResults({...results, attachments: [], arbitrary: {rules: [{name: 'FROM_NAME_OTHER_ADDRESS', score: 2.5, message: 'Display name shows another address'}]}}).isSpam, false);
 
 		// (not points below it, which stay as they are)
 		for (const probability of [0.5, 0.9, 0.97]) {
@@ -208,10 +208,23 @@ describe('scoreResults', () => {
 		}
 
 		// (nor mail that does not pass DMARC, whose words mark it as before: a
-		//  domain with no DMARC record that passes SPF and DKIM)
-		const unlisted = scoreResults({...results, authentication: {score: {tests: [{name: 'SPF_PASS', score: -0.5}, {name: 'DKIM_PASS', score: -0.5}]}}});
+		//  domain with no DMARC record that passes SPF and DKIM, but with
+		//  another's signature)
+		const unsigned = {dmarc: {status: {result: 'none'}}, dkim: {aligned: null}, score: {tests: [{name: 'SPF_PASS', score: -0.5}, {name: 'DKIM_PASS', score: -0.5}]}};
+		const unlisted = scoreResults({...results, authentication: unsigned});
 		assert.equal(unlisted.score, 6.75);
 		assert.equal(unlisted.tests[0].description, 'Classifier spam probability 100.0%');
+		// (one its own domain signed, which has no DMARC record, is its
+		//  sender's word as one that passes DMARC is: a newsletter the
+		//  classifier is sure of)
+		const signed = {...unsigned, dkim: {aligned: 'news.example'}};
+		const own = scoreResults({classification: {probability: 0.9995}, authentication: signed});
+		assert.equal(own.score, 3);
+		assert.equal(own.isSpam, false);
+		assert.equal(own.tests[0].description, 'Classifier spam probability 100.0% (at most 4 points: the sender\'s domain signed it and has no DMARC record)');
+		// (not where the record says the mail fails, nor without the credit)
+		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: {...signed, dmarc: {status: {result: 'fail'}}}}).score, 5.25);
+		assert.equal(scoreResults({classification: {probability: 0.9995}, authentication: signed}, {scores: {DKIM_PASS: 0}}).score, 5.75);
 		assert.equal(scoreResults({classification: {probability: 0.9995}}).score, DEFAULT_SCORES.bayesSpam);
 		// (nor a pass that earns no DMARC_PASS, as one that rests on a
 		//  signature of part of the body does)
@@ -238,14 +251,22 @@ describe('scoreResults', () => {
 			},
 		});
 		assert.equal(claimed.score, DEFAULT_SCORES.bayesSpam + 2);
-		// (nor under a brand's name from a provider of mailboxes, whose DMARC
-		//  pass is the provider's: the name alone keeps the credit)
+		// (nor under the name of a brand the message is not from, whose DMARC
+		//  pass is a provider of mailboxes' or a domain bought to send it:
+		//  the name alone keeps the credit, and with the classifier sure of
+		//  it the message is spam)
 		const brand = {
 			name: 'FROM_NAME_BRAND', score: 2, message: 'Display name says a brand', subject: false,
 		};
-		const named = rules => scoreResults({classification: {probability: 0.9995}, authentication: passing, arbitrary: {rules}}).tests.find(test => test.name === 'BAYES_999').score;
-		assert.equal(named([{...brand, mailbox: true}]), DEFAULT_SCORES.bayesSpam);
-		assert.equal(named([brand]), 4);
+		const named = rules => scoreResults({classification: {probability: 0.9995}, authentication: passing, arbitrary: {rules}});
+		for (const rules of [[{...brand, mailbox: true}], [brand]]) {
+			assert.equal(named(rules).tests.find(test => test.name === 'BAYES_999').score, DEFAULT_SCORES.bayesSpam);
+			assert.equal(named(rules).score, 5.75);
+			assert.equal(named(rules).isSpam, true);
+		}
+
+		// (a classifier less sure of it does not mark it)
+		assert.equal(scoreResults({classification: {probability: 0.97}, authentication: passing, arbitrary: {rules: [brand]}}).isSpam, false);
 
 		// (the cap is a setting key, as the two ends are; and gone with the
 		//  credit when DMARC_PASS is set to none)

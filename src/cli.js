@@ -839,7 +839,7 @@ const consoleTargets = [];
 let consoleMethods;
 
 // While a command runs, console.log and console.info write to its standard
-// error: a dependency that prints with them (mailauth does) must not corrupt
+// error: a dependency that prints with them must not corrupt
 // a rewritten message or JSON written to standard output. They are put back
 // once no command is running.
 async function withConsoleTo(stderr, run) {

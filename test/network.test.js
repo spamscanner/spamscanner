@@ -376,7 +376,7 @@ describe('authentication', () => {
 		});
 		assert.notEqual(broken.spf.status.result, 'pass');
 		const thrown = await authenticate(null, {ip: '192.0.2.1', resolver: async () => [], sender: {}});
-		assert.match(thrown.error, /indexOf/);
+		assert.match(thrown.error, /is not a function/);
 		assert.equal(thrown.spf.status.result, 'none');
 	});
 

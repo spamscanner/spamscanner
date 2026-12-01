@@ -573,12 +573,12 @@ describe('isArbitrary', () => {
 		// (a brand's domain under a suffix that is none of the public ones,
 		//  one of its services', a bank's under its country's own for banks,
 		//  and a post office's name in another of its languages)
-		for (const from of ['Amazon.com.be <x@amazon.com.be>', 'Amazon <x@notice.amazon.com.be>', 'QuickBooks Time <x@tsheets.com>', '楽天リーベイツ <x@news.rebates.jp>', 'Axis Bank <x@notice.axisbankmail.bank.in>', 'GoPay <x@mail.go-jek.com>', 'La Poste <x@news.post.ch>']) {
+		for (const from of ['Amazon.com.be <x@amazon.com.be>', 'Amazon <x@notice.amazon.com.be>', 'Origin Energy <x@ecomms.origin.com.au>', 'QuickBooks Time <x@tsheets.com>', '楽天リーベイツ <x@news.rebates.jp>', 'Axis Bank <x@notice.axisbankmail.bank.in>', 'GoPay <x@mail.go-jek.com>', 'La Poste <x@news.post.ch>']) {
 			assert.deepEqual(names(isArbitrary(await parse(message({from})))), [], from);
 		}
 
 		// (not another domain under that suffix, or another post's service)
-		for (const from of ['Amazon <x@amazon.shop.be>', 'Axis Bank <x@notice.other.bank.in>', 'Colissimo <x@news.post.ch>']) {
+		for (const from of ['Amazon <x@amazon.shop.be>', 'Origin Energy <x@origin.shop.au>', 'Axis Bank <x@notice.other.bank.in>', 'Colissimo <x@news.post.ch>']) {
 			assert.deepEqual(names(isArbitrary(await parse(message({from})))), ['FROM_NAME_BRAND'], from);
 		}
 

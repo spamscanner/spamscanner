@@ -120,6 +120,12 @@ describe('strict DKIM alignment', () => {
 			const passed = await scanner.scan(own, {session: session('203.0.113.5', 'bounce@esp.example')});
 			assert.equal(passed.results.authentication.dmarc.status.result, 'pass', record);
 			assert.equal(passed.results.reputation.isAllowlisted, true, record);
+			// (a subdomain's own signature aligns under its parent's record,
+			//  whose domain mailauth gives as the DMARC header's d=)
+			const subdomain = await dns.sign(mail('<alice@news.trusted.example>', 'Hello, see you tomorrow.\r\n'), 'news.trusted.example');
+			const ownSubdomain = await scanner.scan(subdomain, {session: session('203.0.113.5', 'bounce@esp.example')});
+			assert.equal(ownSubdomain.results.authentication.dmarc.alignment.dkim.result, 'news.trusted.example', record);
+			assert.equal(ownSubdomain.results.authentication.dmarc.status.result, 'pass', record);
 		}
 	});
 
@@ -134,6 +140,15 @@ describe('strict DKIM alignment', () => {
 		assert.deepEqual([other.dmarc.status.result, other.dmarc.alignment.spf], ['fail', {result: false, strict: true}]);
 		const own = normalizeAuthOutput(output('trusted.example'));
 		assert.deepEqual([own.dmarc.status.result, own.dmarc.alignment.spf], ['pass', {result: 'trusted.example', strict: true}]);
+		// (the From address's domain, not the record's, whichever mailauth
+		//  version named which in the DMARC header)
+		const subdomain = {...output('news.trusted.example'), dkim: {headerFrom: ['alice@news.trusted.example'], results: []}};
+		assert.equal(normalizeAuthOutput(subdomain).dmarc.status.result, 'pass');
+		const swapped = {...subdomain, dmarc: {...subdomain.dmarc, status: {result: 'pass', header: {from: 'news.trusted.example', d: 'trusted.example'}}}};
+		assert.equal(normalizeAuthOutput(swapped).dmarc.status.result, 'pass');
+		// (a pass aligned only by a domain that is not a hostname)
+		const path = normalizeAuthOutput({dkim: {headerFrom: ['ceo@bank.example'], results: []}, dmarc: {status: {result: 'pass'}, alignment: {spf: {result: false}, dkim: {result: 'bank.example/x.attacker.example'}}}});
+		assert.equal(path.dmarc.status.result, 'fail');
 		// (without the record, mailauth's modes; without the From domain,
 		//  nothing aligns)
 		const given = normalizeAuthOutput({dmarc: {status: {result: 'pass'}, alignment: {spf: {result: 'trusted.example', strict: true}, dkim: {result: 'trusted.example', strict: true}}}, dkim: {results: [{signingDomain: 'trusted.example', status: {result: 'pass'}}]}});

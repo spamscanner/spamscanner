@@ -578,12 +578,10 @@ describe('spamscanner servers', () => {
 		const file = path.join(temporaryDirectory(), 'config.json');
 		writeFileSync(file, JSON.stringify({authentication: {dnsServers: [dns.server], timeout: 2000}}));
 		try {
-			// (mailauth prints "TOTAL 7 EXPECTING 100000" for a body length
-			//  longer than the body)
+			// (a body length longer than the body, which older mailauth printed)
 			const signature = 'DKIM-Signature: v=1; a=rsa-sha256; c=relaxed/relaxed; d=signer.test; s=s; h=from; l=100000; bh=AAAA; b=AAAA\r\n';
 			const scanned = await cli(['scan', '--json', '--no-classifier', ...offline, '--auth', '--ip', '192.0.2.1', '--from', 'a@sender.test', '--config', file], {stdin: signature + message({from: 'a@sender.test'})});
 			assert.equal(JSON.parse(scanned.stdout).results.authentication.dkim.status.result, 'neutral');
-			assert.ok(scanned.stderr.includes(' EXPECTING 100000'), scanned.stderr);
 		} finally {
 			await dns.close();
 		}

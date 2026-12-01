@@ -183,17 +183,31 @@ function round(value) {
 // message that keeps the credit of passing DMARC its points stop at `most`,
 // short of what marks it as spam with one small sign more (a missing
 // Message-ID, an attached page), and count with a finding of the message's
-// own. Nor do they alone mark mail whose DMARC check met a DNS error, which
-// passes for all the check could tell. (Not in a message that earns no
-// credit: that one is not its sender's word. Nor under a brand's name from a
-// provider of mailboxes, whose DMARC pass says nothing of who wrote it.)
+// own. So for one its own domain signed where that domain has no DMARC
+// record, which a sender that sets one up would pass. Nor do they alone mark
+// mail whose DMARC check met a DNS error, which passes for all the check
+// could tell. (Not in a message that earns no credit: that one is not its
+// sender's word. Nor under the name of a brand it is not from: what passes
+// DMARC there is a domain anyone may register, or a provider of mailboxes,
+// and a classifier sure of such a message is right about it, as with the
+// "DocuSign" and "Charles Schwab" of domains bought for the purpose.)
 function limitClassifier(tests, results, most) {
 	const bayes = tests.find(test => test.name.startsWith('BAYES_'));
-	const passes = tests.some(test => test.name === 'DMARC_PASS' && test.score < 0);
-	const mailbox = (results.arbitrary?.rules || []).some(rule => rule.name === 'FROM_NAME_BRAND' && rule.mailbox);
-	if (bayes?.score > most && !mailbox && (passes || results.authentication?.dmarc?.status?.result === 'temperror')) {
+	const credited = name => tests.some(test => test.name === name && test.score < 0);
+	const dmarc = results.authentication?.dmarc?.status?.result;
+	let reason = null;
+	if (credited('DMARC_PASS')) {
+		reason = 'the sender passes DMARC';
+	} else if (dmarc === 'none' && credited('DKIM_PASS') && results.authentication?.dkim?.aligned) {
+		reason = 'the sender\'s domain signed it and has no DMARC record';
+	} else if (dmarc === 'temperror') {
+		reason = 'the DMARC check met a DNS error';
+	}
+
+	const claimed = (results.arbitrary?.rules || []).some(rule => rule.name === 'FROM_NAME_BRAND');
+	if (bayes?.score > most && !claimed && reason) {
 		bayes.score = round(most);
-		bayes.description += ` (at most ${bayes.score} points: ${passes ? 'the sender passes DMARC' : 'the DMARC check met a DNS error'})`;
+		bayes.description += ` (at most ${bayes.score} points: ${reason})`;
 	}
 }
 

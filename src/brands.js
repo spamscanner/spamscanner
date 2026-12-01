@@ -848,7 +848,7 @@ const BRANDS = [
 	['telstra', ['telstra', 'bigpond.com']],
 	['optus', ['optus', 'optusnet.com.au']],
 	['linkt', ['linkt', 'transurban']],
-	['origin energy', ['originenergy']],
+	['origin energy', ['originenergy', 'origin.com.au']],
 	[['nz post', 'new zealand post'], ['nzpost', 'courierpost'], null, POST_COMPOUND],
 	['kiwibank', ['kiwibank']],
 	['asb', ['asb', 'asbhawaii'], qualified('asb', 'bank|fastnet|mobile|securities|kiwisaver'), null, true],

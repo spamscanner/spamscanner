@@ -285,7 +285,9 @@ export function normalizeAuthOutput(output = {}, options = {}) {
 	const empty = emptyResult();
 	let dmarcStatus = output.dmarc?.status || empty.dmarc.status;
 	const fromAddresses = Array.isArray(output.dkim?.headerFrom) ? output.dkim.headerFrom.filter(address => typeof address === 'string') : null;
-	const fromDomain = asciiHostname(output.dmarc?.status?.header?.d) ?? (fromAddresses?.length === 1 ? asciiHostname(fromAddresses[0].slice(fromAddresses[0].lastIndexOf('@') + 1)) : null);
+	// (the From address's own domain: mailauth before 5 gives it as the DMARC
+	//  header's d=, later ones as its from=, with d= where the record was found)
+	const fromDomain = (fromAddresses?.length === 1 ? asciiHostname(fromAddresses[0].slice(fromAddresses[0].lastIndexOf('@') + 1)) : null) ?? asciiHostname(output.dmarc?.status?.header?.d);
 	if (!output.dmarc?.status && fromAddresses !== null && fromAddresses.length !== 1) {
 		dmarcStatus = {result: 'fail', comment: `${fromAddresses.length} From addresses`};
 	}

@@ -30,7 +30,7 @@
   ],
   "dependencies": {
     "franc": "^6.2.0",
-    "mailauth": "^4.13.3",
+    "mailauth": "^8.2.0",
     "mailparser": "^3.9.16",
     "tldts": "^7.0.17"
   },
