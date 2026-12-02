@@ -771,8 +771,8 @@ describe('isArbitrary', () => {
 
 		// (not a word phishing joins to a brand, a brand's own word, a word
 		//  that is little of the domain's name, one of an address or a
-		//  domain the name shows, or none)
-		for (const [name, address] of [['Facebook Security', 'alert@security-notice.example'], ['PayPal Billing', 'billing@billingcenter.example'], ['PayPal', 'service@paypal-account.example'], ['PayPal service@contoso.example', 'service@contoso.example'], ['Charles Schwab Alerts', 'alerts@mta.fortune-notice.example']]) {
+		//  domain the name shows, or none, as for an address at no domain)
+		for (const [name, address] of [['Facebook Security', 'alert@security-notice.example'], ['PayPal Billing', 'billing@billingcenter.example'], ['PayPal', 'service@paypal-account.example'], ['PayPal service@contoso.example', 'service@contoso.example'], ['Charles Schwab Alerts', 'alerts@mta.fortune-notice.example'], ['PayPal Billing', 'billing@192.0.2.1']]) {
 			assert.deepEqual(rules(name, address), ['FROM_NAME_BRAND'], name);
 		}
 	});
