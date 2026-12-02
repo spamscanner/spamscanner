@@ -58,8 +58,24 @@ describe('scoreResults', () => {
 			nsfw: [{message: 'image'}],
 		});
 		assert.deepEqual(names(result), ['EXECUTABLE_ATTACHMENT', 'HTML_ATTACHMENT', 'MACRO_ATTACHMENT', 'VIRUS', 'GTUBE', 'INVISIBLE_CHARACTERS', 'MIXED_SCRIPT_WORDS', 'STYLED_LETTERS', 'DRAWN_QR_CODE', 'DMARC_FAIL', 'DENYLISTED', 'RBL_ZEN', 'LANGUAGE_NOT_ALLOWED', 'TOXIC_CONTENT', 'NSFW_IMAGE']);
-		assert.equal(result.tests[1].score, DEFAULT_SCORES.activeHtmlAttachment);
+		// (from a sender that passes neither SPF nor DKIM)
+		assert.equal(result.tests[1].score, DEFAULT_SCORES.unauthenticatedHtmlAttachment);
 		assert.equal(result.action, 'reject');
+	});
+
+	it('scores an HTML file with scripts or forms higher from a sender that passes neither SPF nor DKIM', () => {
+		const html = (authentication, active = true, options = undefined) => scoreResults({attachments: [{type: 'html_attachment', message: 'x', active}], authentication}, options).tests.filter(test => test.name === 'HTML_ATTACHMENT').map(test => [test.name, test.score]);
+		const none = {spf: {status: {result: 'permerror'}}, dmarc: {status: {result: 'none'}}, score: {tests: []}};
+		assert.deepEqual(html(none), [['HTML_ATTACHMENT', DEFAULT_SCORES.unauthenticatedHtmlAttachment]]);
+		assert.ok(DEFAULT_SCORES.unauthenticatedHtmlAttachment >= 5);
+		// (a pass for any domain, as a mailing service's or a forwarder's)
+		assert.deepEqual(html({spf: {status: {result: 'pass'}}, score: {tests: []}}), [['HTML_ATTACHMENT', DEFAULT_SCORES.activeHtmlAttachment]]);
+		assert.deepEqual(html({dkim: {status: {result: 'pass'}}, score: {tests: []}}), [['HTML_ATTACHMENT', DEFAULT_SCORES.activeHtmlAttachment]]);
+		assert.deepEqual(html({score: {tests: [{name: 'DKIM_PASS', score: -0.5}]}}), [['HTML_ATTACHMENT', DEFAULT_SCORES.activeHtmlAttachment]]);
+		// (nor where no receiving server checked, nor for a file without them)
+		assert.deepEqual(html(undefined), [['HTML_ATTACHMENT', DEFAULT_SCORES.activeHtmlAttachment]]);
+		assert.deepEqual(html(none, false), [['HTML_ATTACHMENT', DEFAULT_SCORES.htmlAttachment]]);
+		assert.deepEqual(html(none, undefined, {scores: {unauthenticatedHtmlAttachment: 3}}), [['HTML_ATTACHMENT', 3]]);
 	});
 
 	it('scores a script developers send as it is for less than a program', () => {

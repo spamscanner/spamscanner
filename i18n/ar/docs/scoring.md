@@ -1,4 +1,4 @@
-<!-- source: 7aeedff15846 -->
+<!-- source: baf6c5344564 -->
 
 # الاختبارات والدرجات
 
@@ -38,22 +38,22 @@
 
 ## المرفقات
 
-| الاختبار                |  النقاط | مفتاح الإعداد                            | المعنى                                                                                                                        |
-| ----------------------- | ------: | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| `EXECUTABLE_ATTACHMENT` | 10 أو 3 | `executable`، `scriptAttachment`         | برنامج أو سكربت؛ و3 لسكربت shell أو Python أو Perl، أو لملف نصي يبدأ بـ `#!`                                                  |
-| `DISGUISED_EXECUTABLE`  |      12 | `disguisedExecutable`                    | برنامج مسمّى كمستند أو صورة                                                                                                   |
-| `DOUBLE_EXTENSION`      |       6 | `doubleExtension`                        | اسم مثل `invoice.pdf.exe`                                                                                                     |
-| `RTL_OVERRIDE_FILENAME` |       6 | `rtlOverride`                            | محرف تجاوز من اليمين إلى اليسار يخفي الامتداد الحقيقي                                                                         |
-| `EXECUTABLE_IN_ARCHIVE` |       8 | `executableInArchive`                    | برنامج داخل ملف ZIP؛ وكذلك ملف مضغوط وحده ومسمّى باسم برنامج (`invoice.exe.gz`)                                               |
-| `SCRIPT_IN_ARCHIVE`     |       3 | `scriptInArchive`                        | سكربتات (JavaScript وPython وshell وPerl) ولا برامج أخرى داخل ملف ZIP؛ وكذلك سكربت مضغوط وحده (`build.sh.xz`)                 |
-| `RISKY_ATTACHMENT_TYPE` |       2 | `riskyAttachment`                        | شهادة أو اختصار إنترنت أو سمة أو ملف بيانات يحظره Outlook (`.cer` و`.url` و`.tmp`)                                            |
-| `ENCRYPTED_ARCHIVE`     |       2 | `encryptedArchive`                       | أرشيف لا تستطيع الماسحات فتحه                                                                                                 |
-| `MACRO_ATTACHMENT`      |       4 | `macro`                                  | ملف Office يحتوي وحدات ماكرو                                                                                                  |
-| `PDF_ACTIVE_CONTENT`    |       3 | `pdfActive`                              | ملف PDF يحتوي على JavaScript أو إجراءات تشغيل                                                                                 |
-| `RTF_EMBEDDED_OBJECT`   |       4 | `rtfObject`                              | ملف RTF يحتوي كائنات مضمَّنة                                                                                                  |
-| `HTML_ATTACHMENT`       |  1 أو 3 | `htmlAttachment`، `activeHtmlAttachment` | ملف HTML؛ و3 عندما يحتوي سكربتات أو نماذج؛ وكذلك جزء مسمّى بهذا الاسم                                                         |
-| `VIRUS`                 |     100 | `virus`                                  | عثر ClamAV على فيروس                                                                                                          |
-| `MIME_TOO_COMPLEX`      |       6 | `mimeTooComplex`                         | أكثر من 1000 جزء MIME، أو ترويسة جزء تتجاوز 1 MB، ولو في رسالة مرفقة، أو رسالة مرفقة تتعذّر قراءتها؛ لا تُقرأ الأجزاء اللاحقة |
+| الاختبار                |      النقاط | مفتاح الإعداد                                                             | المعنى                                                                                                                        |
+| ----------------------- | ----------: | ------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- |
+| `EXECUTABLE_ATTACHMENT` |     10 أو 3 | `executable`، `scriptAttachment`                                          | برنامج أو سكربت؛ و3 لسكربت shell أو Python أو Perl، أو لملف نصي يبدأ بـ `#!`                                                  |
+| `DISGUISED_EXECUTABLE`  |          12 | `disguisedExecutable`                                                     | برنامج مسمّى كمستند أو صورة                                                                                                   |
+| `DOUBLE_EXTENSION`      |           6 | `doubleExtension`                                                         | اسم مثل `invoice.pdf.exe`                                                                                                     |
+| `RTL_OVERRIDE_FILENAME` |           6 | `rtlOverride`                                                             | محرف تجاوز من اليمين إلى اليسار يخفي الامتداد الحقيقي                                                                         |
+| `EXECUTABLE_IN_ARCHIVE` |           8 | `executableInArchive`                                                     | برنامج داخل ملف ZIP؛ وكذلك ملف مضغوط وحده ومسمّى باسم برنامج (`invoice.exe.gz`)                                               |
+| `SCRIPT_IN_ARCHIVE`     |           3 | `scriptInArchive`                                                         | سكربتات (JavaScript وPython وshell وPerl) ولا برامج أخرى داخل ملف ZIP؛ وكذلك سكربت مضغوط وحده (`build.sh.xz`)                 |
+| `RISKY_ATTACHMENT_TYPE` |           2 | `riskyAttachment`                                                         | شهادة أو اختصار إنترنت أو سمة أو ملف بيانات يحظره Outlook (`.cer` و`.url` و`.tmp`)                                            |
+| `ENCRYPTED_ARCHIVE`     |           2 | `encryptedArchive`                                                        | أرشيف لا تستطيع الماسحات فتحه                                                                                                 |
+| `MACRO_ATTACHMENT`      |           4 | `macro`                                                                   | ملف Office يحتوي وحدات ماكرو                                                                                                  |
+| `PDF_ACTIVE_CONTENT`    |           3 | `pdfActive`                                                               | ملف PDF يحتوي على JavaScript أو إجراءات تشغيل                                                                                 |
+| `RTF_EMBEDDED_OBJECT`   |           4 | `rtfObject`                                                               | ملف RTF يحتوي كائنات مضمَّنة                                                                                                  |
+| `HTML_ATTACHMENT`       | 1 أو 3 أو 5 | `htmlAttachment`، `activeHtmlAttachment`، `unauthenticatedHtmlAttachment` | ملف HTML؛ و3 عندما يحتوي سكربتات أو نماذج؛ و5 عندما يحتوي عليها ولا يجتاز مرسله SPF ولا DKIM؛ وكذلك جزء مسمّى بهذا الاسم      |
+| `VIRUS`                 |         100 | `virus`                                                                   | عثر ClamAV على فيروس                                                                                                          |
+| `MIME_TOO_COMPLEX`      |           6 | `mimeTooComplex`                                                          | أكثر من 1000 جزء MIME، أو ترويسة جزء تتجاوز 1 MB، ولو في رسالة مرفقة، أو رسالة مرفقة تتعذّر قراءتها؛ لا تُقرأ الأجزاء اللاحقة |
 
 لا يمنح `MIME_TOO_COMPLEX` من حدود محلّل MIME إلا هذان الحدّان، إضافة إلى الرسالة المرفقة التي يفشل فيها المحلّل؛ وأي خطأ آخر من المحلّل يُفشل الفحص، فتؤجّل الخوادم الرسالة كما كانت الإصدارات السابقة تفعل. والرسالة ذات الأجزاء الكثيرة جدًا تُقرأ حتى السطر الـ 990 الذي قد يبدأ جزءًا (`--`)، أو، حين تكوّن الأجزاءَ رسائلُ مرفقة مضمّنة، نصفها الأول، ثم ربعها، حتى تمكن قراءتها. والرسالة التي تكون ترويستها نفسها كبيرة جدًا تُقرأ مع تقليص تلك الترويسة (أسطر من 998 محرفًا على الأكثر، وحقول من 8 KB على الأكثر، وحقول عناوين مقطوعة عند عناوين كاملة، وإن ظلت فوق 512 KB فالحقول التي تبيّن من أرسلها وكيف فقط)، كي يظل مرسلها محتسبًا؛ وحين تكون ترويسة جزء لاحق كبيرة جدًا يُقرأ أول ميغابايت منها. ويقرؤها ClamAV كاملة. ولا يعوّضه إلا `ALLOWLISTED` و`TRUTH_SOURCE`: أما الأرصدة الأخرى (ham من Bayes، وSPF، وDKIM، وDMARC، وARC، وham من نموذج اللغة) فلا تُحتسب عليها شيئًا، إذ لا يمكن ضمان ما لم يُقرأ.
 

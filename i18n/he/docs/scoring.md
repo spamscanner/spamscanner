@@ -1,4 +1,4 @@
-<!-- source: 7aeedff15846 -->
+<!-- source: baf6c5344564 -->
 
 # בדיקות וניקוד
 
@@ -38,22 +38,22 @@
 
 ## קבצים מצורפים
 
-| בדיקה                   |  נקודות | מפתח הגדרה                               | משמעות                                                                                                                     |
-| ----------------------- | ------: | ---------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
-| `EXECUTABLE_ATTACHMENT` | 10 או 3 | `executable`, `scriptAttachment`         | תוכנה או סקריפט; 3 לסקריפט shell,‏ Python או Perl, או לקובץ טקסט שמתחיל ב-`#!`                                             |
-| `DISGUISED_EXECUTABLE`  |      12 | `disguisedExecutable`                    | תוכנה ששמה נראה כמו מסמך או תמונה                                                                                          |
-| `DOUBLE_EXTENSION`      |       6 | `doubleExtension`                        | שם כמו `invoice.pdf.exe`                                                                                                   |
-| `RTL_OVERRIDE_FILENAME` |       6 | `rtlOverride`                            | תו עקיפת כיווניות מימין לשמאל מסתיר את הסיומת האמיתית                                                                      |
-| `EXECUTABLE_IN_ARCHIVE` |       8 | `executableInArchive`                    | תוכנה בתוך קובץ ZIP; וגם קובץ שנדחס לבדו ונקרא בשם של תוכנה (`invoice.exe.gz`)                                             |
-| `SCRIPT_IN_ARCHIVE`     |       3 | `scriptInArchive`                        | סקריפטים (JavaScript, Python, shell, Perl) וללא תוכנות אחרות בקובץ ZIP; וגם סקריפט שנדחס לבדו (`build.sh.xz`)              |
-| `RISKY_ATTACHMENT_TYPE` |       2 | `riskyAttachment`                        | תעודה, קיצור דרך לאינטרנט, ערכת נושא או קובץ נתונים ש-Outlook חוסם (`.cer`, `.url`, `.tmp`)                                |
-| `ENCRYPTED_ARCHIVE`     |       2 | `encryptedArchive`                       | ארכיון שסורקים לא יכולים לפתוח                                                                                             |
-| `MACRO_ATTACHMENT`      |       4 | `macro`                                  | קובץ Office עם פקודות מאקרו                                                                                                |
-| `PDF_ACTIVE_CONTENT`    |       3 | `pdfActive`                              | קובץ PDF עם JavaScript או פעולות הפעלה                                                                                     |
-| `RTF_EMBEDDED_OBJECT`   |       4 | `rtfObject`                              | קובץ RTF עם אובייקטים משובצים                                                                                              |
-| `HTML_ATTACHMENT`       |  1 או 3 | `htmlAttachment`, `activeHtmlAttachment` | קובץ HTML; ‏3 כשיש בו סקריפטים או טפסים; וגם חלק שנקרא כך                                                                  |
-| `VIRUS`                 |     100 | `virus`                                  | ClamAV מצא וירוס                                                                                                           |
-| `MIME_TOO_COMPLEX`      |       6 | `mimeTooComplex`                         | יותר מ-1000 חלקי MIME, או כותרות של חלק מעל 1 MB, גם בהודעה מצורפת, או הודעה מצורפת שלא ניתן לקרוא; החלקים הבאים לא נקראים |
+| בדיקה                   |    נקודות | מפתח הגדרה                                                                | משמעות                                                                                                                     |
+| ----------------------- | --------: | ------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------- |
+| `EXECUTABLE_ATTACHMENT` |   10 או 3 | `executable`, `scriptAttachment`                                          | תוכנה או סקריפט; 3 לסקריפט shell,‏ Python או Perl, או לקובץ טקסט שמתחיל ב-`#!`                                             |
+| `DISGUISED_EXECUTABLE`  |        12 | `disguisedExecutable`                                                     | תוכנה ששמה נראה כמו מסמך או תמונה                                                                                          |
+| `DOUBLE_EXTENSION`      |         6 | `doubleExtension`                                                         | שם כמו `invoice.pdf.exe`                                                                                                   |
+| `RTL_OVERRIDE_FILENAME` |         6 | `rtlOverride`                                                             | תו עקיפת כיווניות מימין לשמאל מסתיר את הסיומת האמיתית                                                                      |
+| `EXECUTABLE_IN_ARCHIVE` |         8 | `executableInArchive`                                                     | תוכנה בתוך קובץ ZIP; וגם קובץ שנדחס לבדו ונקרא בשם של תוכנה (`invoice.exe.gz`)                                             |
+| `SCRIPT_IN_ARCHIVE`     |         3 | `scriptInArchive`                                                         | סקריפטים (JavaScript, Python, shell, Perl) וללא תוכנות אחרות בקובץ ZIP; וגם סקריפט שנדחס לבדו (`build.sh.xz`)              |
+| `RISKY_ATTACHMENT_TYPE` |         2 | `riskyAttachment`                                                         | תעודה, קיצור דרך לאינטרנט, ערכת נושא או קובץ נתונים ש-Outlook חוסם (`.cer`, `.url`, `.tmp`)                                |
+| `ENCRYPTED_ARCHIVE`     |         2 | `encryptedArchive`                                                        | ארכיון שסורקים לא יכולים לפתוח                                                                                             |
+| `MACRO_ATTACHMENT`      |         4 | `macro`                                                                   | קובץ Office עם פקודות מאקרו                                                                                                |
+| `PDF_ACTIVE_CONTENT`    |         3 | `pdfActive`                                                               | קובץ PDF עם JavaScript או פעולות הפעלה                                                                                     |
+| `RTF_EMBEDDED_OBJECT`   |         4 | `rtfObject`                                                               | קובץ RTF עם אובייקטים משובצים                                                                                              |
+| `HTML_ATTACHMENT`       | 1, 3 או 5 | `htmlAttachment`, `activeHtmlAttachment`, `unauthenticatedHtmlAttachment` | קובץ HTML; ‏3 כשיש בו סקריפטים או טפסים; ‏5 כשיש בו כאלה והשולח שלו אינו עובר לא SPF ולא DKIM; וגם חלק שנקרא כך            |
+| `VIRUS`                 |       100 | `virus`                                                                   | ClamAV מצא וירוס                                                                                                           |
+| `MIME_TOO_COMPLEX`      |         6 | `mimeTooComplex`                                                          | יותר מ-1000 חלקי MIME, או כותרות של חלק מעל 1 MB, גם בהודעה מצורפת, או הודעה מצורפת שלא ניתן לקרוא; החלקים הבאים לא נקראים |
 
 רק שתי המגבלות האלה של מפענח ה-MIME נותנות `MIME_TOO_COMPLEX`, וכן הודעה מצורפת שהמפענח נכשל בה; כל שגיאת מפענח אחרת מכשילה את הסריקה, והשרתים דוחים את ההודעה למועד מאוחר יותר, כפי שעשו גרסאות קודמות. הודעה עם יותר מדי חלקים נקראת עד השורה ה-990 שעשויה להתחיל חלק (`--`), או, כשהודעות מצורפות מוטמעות יוצרות את החלקים, המחצית הראשונה שלה, אחר כך רבע, עד שאפשר לקרוא אותה. הודעה שהכותרות שלה עצמה גדולות מדי נקראת עם הכותרות האלה מקוצרות (שורות של 998 תווים לכל היותר, שדות של 8 KB לכל היותר, שדות כתובת שנחתכים לכתובות שלמות, ואם הן עדיין מעל 512 KB, רק השדות שאומרים מי שלח אותה ואיך), כך שהשולח שלה עדיין נחשב; כשהכותרות של חלק מאוחר יותר גדולות מדי, נקרא המגה-בייט הראשון שלהן. ClamAV קורא אותה בשלמותה. רק `ALLOWLISTED` ו-`TRUTH_SOURCE` יכולים לקזז אותו: זיכויים אחרים (ham של Bayes, ‏SPF, ‏DKIM, ‏DMARC, ‏ARC, ה-ham של מודל השפה) אינם נחשבים בה כלל, כי אי אפשר לערוב למה שלא נקרא.
 

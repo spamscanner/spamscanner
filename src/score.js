@@ -52,6 +52,10 @@ export const DEFAULT_SCORES = {
 	rtfObject: 4,
 	htmlAttachment: 1,
 	activeHtmlAttachment: 3,
+	// An HTML file with scripts or forms from a sender that passes neither SPF
+	// nor DKIM, where a receiving server checked: a page that asks for a login
+	// or a payment, from a sender that cannot show who it is.
+	unauthenticatedHtmlAttachment: 5,
 	virus: 100,
 	// A message beyond the MIME parser's limits (more than 1000 MIME parts, or
 	// a part's header over 1 MB), or with an attached message it fails on, not
@@ -140,9 +144,9 @@ function counted(results) {
 // The points of an attachment finding: its type's, but an HTML file with
 // scripts or forms, and a script developers send as it is (see
 // inspectAttachments), have their own.
-function attachmentPoints(item, scores, key) {
+function attachmentPoints(item, scores, key, authentication) {
 	if (item.type === 'html_attachment' && item.active) {
-		return scores.activeHtmlAttachment;
+		return authentication && !passesAny(authentication) ? scores.unauthenticatedHtmlAttachment : scores.activeHtmlAttachment;
 	}
 
 	return item.type === 'executable' && item.script ? scores.scriptAttachment : scores[key];
@@ -237,6 +241,12 @@ function limitClaimedAuthentication(tests, results) {
 	}
 }
 
+// Whether a sender passes SPF or DKIM, for any domain
+function passesAny(authentication) {
+	const checks = new Set((authentication.score?.tests || []).map(test => test.name));
+	return authentication.spf?.status?.result === 'pass' || authentication.dkim?.status?.result === 'pass' || checks.has('SPF_PASS') || checks.has('DKIM_PASS');
+}
+
 // Small signs that say nothing of a message alone (see limitLoneClassifier)
 const HEADER_SIGNS = new Set(['MISSING_DATE', 'MISSING_MESSAGE_ID']);
 
@@ -265,7 +275,7 @@ function limitLoneClassifier(tests, results, threshold) {
 	}
 
 	const checks = new Set((authentication.score?.tests || []).map(test => test.name));
-	const passes = authentication.spf?.status?.result === 'pass' || authentication.dkim?.status?.result === 'pass' || checks.has('SPF_PASS') || checks.has('DKIM_PASS');
+	const passes = passesAny(authentication);
 	const others = tests.filter(test => test !== bayes);
 	if (others.some(test => test.score >= 1 && !HEADER_SIGNS.has(test.name) && !(passes && checks.has(test.name)))) {
 		return;
@@ -351,7 +361,7 @@ export function scoreResults(results, options) {
 	for (const item of results.attachments || []) {
 		const [name, key] = ATTACHMENT_TESTS[item.type] || [];
 		if (name) {
-			add(name, attachmentPoints(item, scores, key), item.message);
+			add(name, attachmentPoints(item, scores, key, results.authentication), item.message);
 		}
 	}
 
