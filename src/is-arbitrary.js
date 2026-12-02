@@ -967,6 +967,16 @@ export function isArbitrary(mail, options) {
 			hit('SUBJECT_BRAND', 3, `The subject names "${claim.brand}" but the message is from ${fromRoot} and does not authenticate`, 'PHISHING');
 		}
 
+		// (a brand the subject writes with digits for letters, "AMAZ0N", as
+		//  no brand writes its own name, and phishing does to pass filters
+		//  that look for it: in mail that authenticates too, as a platform that
+		//  sends for anyone passes for its own domain, "… via Adobe Acrobat
+		//  Sign"; not of the brand's own domains)
+		const disguised = inSubject.brands.find(entry => entry.digits && !isOfficial(entry, session.originalFromAddressDomain, inSubject.small));
+		if (disguised) {
+			hit('SUBJECT_LOOKALIKE', 3, `The subject writes "${disguised.brand}" with digits for letters`, 'PHISHING');
+		}
+
 		const lure = authentication ? recipientLure(session, authentication, from.address, subject) : null;
 		if (lure) {
 			hit('RECIPIENT_DOMAIN_LURE', 2.5, `The From address or the subject starts with the recipient's domain (${lure}), but the message does not authenticate`, 'PHISHING');

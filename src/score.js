@@ -179,6 +179,10 @@ function noCreditReason(results, tests) {
 		return 'its display name writes a brand it is not from with lookalike letters';
 	}
 
+	if (fired('SUBJECT_LOOKALIKE')) {
+		return 'its subject writes a brand it is not from with digits for letters';
+	}
+
 	if (fired('FROM_UNKNOWN_TLD')) {
 		return 'its From address is under no top-level domain, so what passes is another domain\'s';
 	}

@@ -1042,7 +1042,40 @@ const smallLetters = text => text.toLowerCase().replaceAll('i\u0307', 'i');
  * @param {string} text
  * @returns {{small: string, brands: Array<{brand: string, lookalike: boolean, names: Array<{name: string}>, official: Array<string|RegExp>}>}}
  */
+// Digits written for the letters they look like, as phishing writes a brand's
+// name to pass filters that look for it ("AMAZ0N", "PayPa1", "Micr0soft"):
+// only in a word that has letters too, so not a number ("$600", "2026"), and
+// a brand found only so is marked (`digits`), as no brand writes its own name
+// so; one the text names as it is ("Office 365") is not
+const DIGIT_LETTERS = {
+	0: 'o', 3: 'e', 4: 'a', 5: 's', 7: 't',
+};
+const DIGIT_IN_WORD = /(?<=\p{L})[013457]|[013457](?=\p{L})/u;
+const DIGITS_IN_WORDS = new RegExp(DIGIT_IN_WORD.source, 'gu');
+
+function undigited(text, one) {
+	return text.replaceAll(DIGITS_IN_WORDS, digit => digit === '1' ? one : DIGIT_LETTERS[digit]);
+}
+
 export function brandsIn(text) {
+	const found = brandsInText(text);
+	if (!DIGIT_IN_WORD.test(text)) {
+		return found;
+	}
+
+	// (a 1 is an l or an i: "PayPa1", "L1nkedIn")
+	for (const one of ['l', 'i']) {
+		for (const entry of brandsInText(undigited(text, one)).brands) {
+			if (!found.brands.some(other => other.names === entry.names)) {
+				found.brands.push({...entry, lookalike: true, digits: true});
+			}
+		}
+	}
+
+	return found;
+}
+
+function brandsInText(text) {
 	const plain = readableText(text).replaceAll(/[\u2019\u02BC]/g, '\'');
 	const written = unmixedText(plain);
 	const small = smallLetters(written);

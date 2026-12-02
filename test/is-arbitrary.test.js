@@ -339,6 +339,31 @@ describe('isArbitrary', () => {
 		}
 	});
 
+	it('catches a subject that writes a brand it is not from with digits for letters', () => {
+		const rules = (subject, address, authentication) => names(isArbitrary({from: {value: [{name: 'Sign Platform', address}]}, subject}, {authentication, session: {originalFromAddressDomain: address.split('@')[1]}}));
+		// (whether the sender authenticates or not: a signing or invoicing
+		//  platform passes DMARC for whatever its users write in the subject)
+		for (const subject of ['Re: Reminder re: AMAZ0N-PAYMENTS-6OO.OO USD', 'Your PAYPA1 receipt', 'Micr0soft account notice', 'Netf1ix billing']) {
+			for (const authentication of [undefined, {dmarc: {status: {result: 'pass'}}}]) {
+				assert.deepEqual(rules(subject, 'sign@signer.example', authentication), ['SUBJECT_LOOKALIKE'], subject);
+			}
+		}
+
+		const {rules: [rule], category} = isArbitrary({from: {value: [{name: 'Sign Platform', address: 'sign@signer.example'}]}, subject: 'AMAZ0N payment'}, {session: {originalFromAddressDomain: 'signer.example'}});
+		assert.deepEqual(rule, {name: 'SUBJECT_LOOKALIKE', score: 3, message: 'The subject writes "amazon" with digits for letters'});
+		assert.equal(category, 'PHISHING');
+
+		// (not the brand's own mail, nor digits beside letters that spell no
+		//  brand, nor a brand in plain letters with a number after it)
+		assert.deepEqual(rules('AMAZ0N payment', 'x@amazon.com', {dmarc: {status: {result: 'pass'}}}), []);
+		for (const subject of ['Office 365 renewal', 'B2B invoice 2026', 'Order 4A7 shipped', 'Q3 report', 'Windows 10 update']) {
+			assert.deepEqual(rules(subject, 'sign@signer.example', {dmarc: {status: {result: 'pass'}}}), [], subject);
+		}
+
+		// (and digits in a display name count as lookalike letters there)
+		assert.deepEqual(names(isArbitrary({from: {value: [{name: 'PAYPA1 Team', address: 'x@signer.example'}]}})), ['FROM_NAME_BRAND', 'FROM_NAME_LOOKALIKE']);
+	});
+
 	it('counts mail sent straight from a rented cloud server that does not authenticate', async () => {
 		const mail = await parse(message({from: 'news@example.org', to: 'bob@example.net'}));
 		const failing = {dmarc: {status: {result: 'fail'}}, dkim: {aligned: null}, spf: {status: {result: 'softfail'}}};

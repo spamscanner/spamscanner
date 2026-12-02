@@ -407,6 +407,18 @@ describe('scoreResults', () => {
 		// (nor does the link alone take it)
 		assert.equal(scoreResults({classification: {probability: 0.03}, authentication: passing, phishing: [link]}).isSpam, false);
 	});
+	it('gives a message whose subject writes a brand with digits for letters no credit, so it is spam', () => {
+		const results = {
+			classification: {probability: 0.001},
+			authentication: {score: {tests: [{name: 'DKIM_PASS', score: -0.5}, {name: 'SPF_PASS', score: -0.5}, {name: 'DMARC_PASS', score: -1.5}]}},
+			arbitrary: {rules: [{name: 'SUBJECT_LOOKALIKE', score: 3, message: 'The subject writes "amazon" with digits for letters'}]},
+		};
+		const result = scoreResults(results);
+		// (its authentication takes nothing off, as the platform's is not the sender's)
+		assert.equal(result.score, 3);
+		assert.equal(result.tests[0].description, 'Classifier spam probability 0.1% (no credit: its subject writes a brand it is not from with digits for letters)');
+		assert.equal(scoreResults(results, {scores: {SUBJECT_LOOKALIKE: 0}}).tests[0].description.includes('no credit'), false);
+	});
 	it('gives a message whose display name writes a brand with lookalike letters no credit, so it is spam', () => {
 		const results = {
 			classification: {probability: 0.001},
