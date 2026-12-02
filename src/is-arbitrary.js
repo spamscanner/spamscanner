@@ -419,14 +419,30 @@ function imitatesBrand({names}, domain) {
 // card issuer, a marketplace or a store writes the brand it serves
 // ("Contoso for your Amazon.com Store Card" from contosobank.example,
 // "Australia Post via Fabrikam Marketplace" from fabrikam.example): a word of five
-// letters or more that the name of the sender's domain starts with and is
-// most of, and that is none of the brand's words nor one phishing joins to a
-// brand's name ("secure", "support"), nor of an address or a domain it shows
+// letters or more, or up to three words in a row written together ("NatWest
+// Rooster Money" from roostermoney.example), that the name of the sender's
+// domain starts with and is most of, and none of which is one of the brand's
+// words nor one phishing joins to a brand's name ("secure", "support"), nor
+// of an address or a domain it shows
 function namesSender(display, domain, brands) {
 	const name = (parseDomain(registrableDomain(domain)).domainWithoutSuffix ?? '').replaceAll('-', '');
 	const branded = new Set(brands.flatMap(({brand, names}) => [brand, ...names.map(entry => entry.name)]).flatMap(text => text.split(' ')));
 	const words = display.slice(0, MAX_DISPLAY).replaceAll(/\S*[.@]\S*/g, ' ').match(/[\p{L}\p{N}]+/gu) ?? [];
-	return words.some(word => word.length >= 5 && word.length * 5 >= name.length * 3 && name.startsWith(word) && !branded.has(word) && !JOINED_WORDS.includes(word));
+	return words.some((_, start) => {
+		let joined = '';
+		for (const word of words.slice(start, start + 3)) {
+			if (branded.has(word) || JOINED_WORDS.includes(word)) {
+				return false;
+			}
+
+			joined += word;
+			if (joined.length >= 5 && joined.length * 5 >= name.length * 3 && name.startsWith(joined)) {
+				return true;
+			}
+		}
+
+		return false;
+	});
 }
 
 // The domain of the sender an alias service run by its user (Addy.io's

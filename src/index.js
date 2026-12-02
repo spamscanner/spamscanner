@@ -958,7 +958,21 @@ export class SpamScanner {
 			}
 		}
 
-		const checked = [...new Set([...firsts.values(), ...own, ...carriedHosts])].slice(0, config.phishing.maxHosts);
+		// (not the site of the recipients' own domain, in mail to them: a
+		//  shop's customers reply with its links, and what a filter finds of
+		//  that site is its owner's to act on; only when every recipient is at
+		//  it, so mail to several domains cannot pass a link off as one's own;
+		//  and not in mail its sender signed in to send, see
+		//  phishing.authenticatedSender)
+		const site = config.phishing.authenticatedSender !== true && recipients?.[0] && recipients.every(domain => domain === recipients[0]) ? recipients[0] : null;
+		const skipped = host => site && registrableDomain(host) === site;
+		for (const host of seenHosts) {
+			if (skipped(host)) {
+				seenHosts.delete(host);
+			}
+		}
+
+		const checked = [...new Set([...firsts.values(), ...own, ...carriedHosts])].filter(host => !skipped(host)).slice(0, config.phishing.maxHosts);
 		// (a host only in a message it carries, not one of its own)
 		const ownHosts = new Set(own);
 		const quotedHosts = new Set(quoted.map(host => lookupName(host)).filter(host => host && !ownHosts.has(host)));

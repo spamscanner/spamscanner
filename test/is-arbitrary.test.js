@@ -343,7 +343,7 @@ describe('isArbitrary', () => {
 		const rules = (subject, address, authentication) => names(isArbitrary({from: {value: [{name: 'Sign Platform', address}]}, subject}, {authentication, session: {originalFromAddressDomain: address.split('@')[1]}}));
 		// (whether the sender authenticates or not: a signing or invoicing
 		//  platform passes DMARC for whatever its users write in the subject)
-		for (const subject of ['Re: Reminder re: AMAZ0N-PAYMENTS-6OO.OO USD', 'Your PAYPA1 receipt', 'Micr0soft account notice', 'Netf1ix billing']) {
+		for (const subject of ['Re: Reminder re: AMAZ0N-PAYMENTS-6OO.OO USD', 'Your PAYPA1 receipt', 'Micr0soft account notice', 'Netf1ix billing', 'DH1 Express: your parcel is held']) {
 			for (const authentication of [undefined, {dmarc: {status: {result: 'pass'}}}]) {
 				assert.deepEqual(rules(subject, 'sign@signer.example', authentication), ['SUBJECT_LOOKALIKE'], subject);
 			}
@@ -354,9 +354,11 @@ describe('isArbitrary', () => {
 		assert.equal(category, 'PHISHING');
 
 		// (not the brand's own mail, nor digits beside letters that spell no
-		//  brand, nor a brand in plain letters with a number after it)
+		//  brand, nor a brand in plain letters with a number after it, nor a
+		//  brand of fewer than five letters but in a word of its own: not
+		//  "li.1rs" for the IRS)
 		assert.deepEqual(rules('AMAZ0N payment', 'x@amazon.com', {dmarc: {status: {result: 'pass'}}}), []);
-		for (const subject of ['Office 365 renewal', 'B2B invoice 2026', 'Order 4A7 shipped', 'Q3 report', 'Windows 10 update']) {
+		for (const subject of ['Office 365 renewal', 'B2B invoice 2026', 'Order 4A7 shipped', 'Q3 report', 'Windows 10 update', 'li.1rs shared a new story', 'Account j0hn_1rs updated']) {
 			assert.deepEqual(rules(subject, 'sign@signer.example', {dmarc: {status: {result: 'pass'}}}), [], subject);
 		}
 
@@ -788,8 +790,9 @@ describe('isArbitrary', () => {
 		assert.deepEqual(rules('Northwind\'s American Express Card', 'offers@info.bank.example', {known: true}), []);
 		assert.deepEqual(rules('Northwind\'s American Express Card', 'offers@info.bank.example'), ['FROM_NAME_BRAND']);
 		assert.deepEqual(rules('Northwind\'s American Express Card', 'offers@info.bank.example', {known: true, authentication: fail}), ['FROM_NAME_BRAND']);
-		// (a card issuer, a marketplace that names itself beside the brand)
-		for (const [name, address] of [['Contoso for your Amazon.com Store Card', 'notice@mail.contosobank.example'], ['\'Australia Post\' via Fabrikam Marketplace', 'orders@em1.orders.fabrikam.example']]) {
+		// (a card issuer, a marketplace that names itself beside the brand, in
+		//  one word or in words written together)
+		for (const [name, address] of [['Contoso for your Amazon.com Store Card', 'notice@mail.contosobank.example'], ['\'Australia Post\' via Fabrikam Marketplace', 'orders@em1.orders.fabrikam.example'], ['NatWest Fabrikam Savings', 'hello@updates.fabrikamsavings.example'], ['Northwind Mining - News Release - GMX', 'info@northwindmining.example']]) {
 			assert.deepEqual(rules(name, address), [], name);
 			assert.deepEqual(rules(name, address, {authentication: fail}), ['FROM_NAME_BRAND'], name);
 		}
@@ -797,9 +800,35 @@ describe('isArbitrary', () => {
 		// (not a word phishing joins to a brand, a brand's own word, a word
 		//  that is little of the domain's name, one of an address or a
 		//  domain the name shows, or none, as for an address at no domain)
-		for (const [name, address] of [['Facebook Security', 'alert@security-notice.example'], ['PayPal Billing', 'billing@billingcenter.example'], ['PayPal', 'service@paypal-account.example'], ['PayPal service@contoso.example', 'service@contoso.example'], ['Charles Schwab Alerts', 'alerts@mta.fortune-notice.example'], ['PayPal Billing', 'billing@192.0.2.1']]) {
+		for (const [name, address] of [['Facebook Security', 'alert@security-notice.example'], ['PayPal Billing', 'billing@billingcenter.example'], ['PayPal', 'service@paypal-account.example'], ['PayPal service@contoso.example', 'service@contoso.example'], ['Charles Schwab Alerts', 'alerts@mta.fortune-notice.example'], ['PayPal Billing', 'billing@192.0.2.1'], ['Facebook Security Team', 'team@securityteam.example']]) {
 			assert.deepEqual(rules(name, address), ['FROM_NAME_BRAND'], name);
 		}
+	});
+
+	it('reads mail a brand\'s partner sends for it as the brand\'s own, and a page\'s "follow us" as no claim', () => {
+		const pass = {dmarc: {status: {result: 'pass'}}};
+		const rules = (name, address, authentication = pass) => names(isArbitrary({from: {value: [{name, address}]}}, {authentication}));
+		// (proxy materials of brokerages' clients, a card issuer, a bank's own
+		//  services, and its couriers' and investing arms' domains)
+		for (const [name, address] of [
+			['UBS FINANCIAL SERVICES INC', 'id@proxyvote.com'],
+			['Wells Fargo Advisors', 'id@proxyvote.com'],
+			['Venmo Credit Card', 'ppv@mail.synchronybank.com'],
+			['NatWest Rooster Money', 'info@updates.roostermoney.com'],
+			['DPD Laser', 'no-reply@dpdlaser.co.za'],
+			['CIBC Investor\'s Edge', 'hello@info.cibcinvestorsedge.ca'],
+			['Santander Informa', 'info@emailing.bancosantander-mail.es'],
+			['Standard Bank', 'do_not_reply@standardbank.coupahost.com'],
+			['Rudy\'s Pastry Shop - FOLLOW US on Instagram!', 'info@bakery.example'],
+		]) {
+			assert.deepEqual(rules(name, address), [], name);
+		}
+
+		// (but not for another brand, or what the page does not only point to)
+		assert.deepEqual(rules('PayPal', 'id@proxyvote.com'), ['FROM_NAME_BRAND']);
+		// (nor at the partner's name under another top-level domain)
+		assert.deepEqual(rules('UBS FINANCIAL SERVICES INC', 'id@proxyvote.top'), ['FROM_NAME_BRAND']);
+		assert.deepEqual(rules('Instagram Support', 'help@bakery.example'), ['FROM_NAME_BRAND']);
 	});
 
 	it('marks a brand claim of an alias service its user runs, which shows the brand\'s own address, as forwarded', () => {

@@ -107,11 +107,11 @@ const AMAZON = ['amazon', 'amazon.com.be', 'amazonaws', 'amazonses', 'amazonpay'
 const MICROSOFT = ['microsoft', 'microsoftonline', 'microsoft365', 'microsoftstore', 'microsoftemail', 'microsoftstoreemail', 'microsoftrewards', 'office', 'office365', 'outlook', 'live', 'hotmail', 'msn', 'skype', 'xbox', 'sharepoint', 'sharepointonline', 'onmicrosoft', 'azure', 'bing', 'powerapps', 'github'];
 const ALIBABA = ['alibaba', 'alibaba-inc', 'alibabacloud', 'alibabagroup', 'aliyun', 'aliexpress', 'alipay', 'taobao', 'tmall', '1688'];
 const DHL = ['dhl', 'dhlparcel', 'dhlecommerce', 'dhlecs', 'dhl-news', 'dpdhl', 'deutschepost'];
-const DPD = ['dpd', 'dpdgroup', 'dpdlocal', 'dpdpredict', 'geopost', 'chronopost', 'seur', 'brt'];
+const DPD = ['dpd', 'dpdgroup', 'dpdlocal', 'dpdpredict', 'dpdlaser.co.za', 'geopost', 'chronopost', 'seur', 'brt'];
 const LA_POSTE = ['laposte', 'colissimo', 'chronopost', 'labanquepostale', 'notif-colissimo-laposte.info'];
 const ROYAL_MAIL = ['royalmail', 'royalmailgroup', 'parcelforce'];
 const INTUIT = ['intuit', 'quickbooks', 'turbotax', 'tsheets.com'];
-const NATWEST = ['natwest', 'natwestgroup', 'natwestmarkets', 'natwestinternational', 'rbs', 'ulsterbank'];
+const NATWEST = ['natwest', 'natwestgroup', 'natwestmarkets', 'natwestinternational', 'rbs', 'ulsterbank', 'roostermoney.com'];
 const WESTPAC = ['westpac', 'westpacgroup', 'stgeorge', 'bankofmelbourne', 'banksa'];
 const UNICREDIT = ['unicredit', 'unicreditgroup', 'unicreditbulbank', 'hypovereinsbank', 'bankaustria', 'zaba.hr'];
 const ERSTE = ['erstebank', 'erstegroup', 'erste-group', 'sparkasse.at', 'csas.cz', 'slsp.sk', 'bcr.ro'];
@@ -122,7 +122,7 @@ const CREDIT_MUTUEL = ['creditmutuel', 'credit-mutuel', 'cic', 'cmb.fr', 'cmso.c
 const RAIFFEISEN = ['volksbank', 'raiffeisen', 'raiffeisenbank', 'rbinternational', 'vr.de', 'rb.cz', 'rba.hr', 'tatrabanka', /^(?:(?:volksbank|vr-?bank|voba|raiba|raiffeisenbank|raiffeisen|rb)-?[a-z\d-]+|[a-z\d-]+-?(?:volksbank|vr-?bank|voba|raiba|raiffeisenbank))\.(?:de|at|ch|it)$/];
 const KBC = ['kbc', 'kbcbrussels', 'kbc-group', 'cbc.be', 'csob', 'kh.hu'];
 const TELEFONICA = ['telefonica', 'movistar', 'vivo', 'integratel'];
-const SANTANDER = ['santander', 'bancosantander', 'santanderbank', 'santanderconsumer', 'santanderconsumerusa', 'openbank'];
+const SANTANDER = ['santander', 'bancosantander', 'bancosantander-mail.es', 'santanderbank', 'santanderconsumer', 'santanderconsumerusa', 'openbank'];
 const MERCADO_LIBRE = ['mercadolibre', 'mercadolivre', 'mercadopago', 'mercadoenvios', 'mercadoshops'];
 const SMBC = ['smbc', 'smbc-card', 'smbcnikko', 'smbcgroup', 'smbc-comics', 'smbctb', 'smbc-fs', 'smfg', 'vpass.ne.jp'];
 const MUFG = ['mufg', 'mufgbank', 'kabu.com'];
@@ -139,6 +139,9 @@ const SBI = ['sbi', 'sbi.bank.in', 'onlinesbi', 'sbicard', 'sbisec', 'sbigroup',
 // (Interac sends its notice of an e-Transfer under the name of the bank the
 //  money comes from or goes to: "Scotiabank" from an address at interac.ca)
 const E_TRANSFER = 'interac.ca';
+// (Broadridge, which sends brokerages' clients the proxy materials of the
+//  companies they hold shares in)
+const BROADRIDGE = 'proxyvote.com';
 const CANADA = ['canada.ca', 'gc.ca'];
 
 // (a name that says the brand's word of something else names no brand: the
@@ -166,12 +169,12 @@ const BRANDS = [
 	['coinbase', ['coinbase']],
 	[['binance', '币安', '幣安', 'バイナンス'], ['binance']],
 	['metamask', ['metamask', 'consensys']],
-	['wells fargo', ['wellsfargo', 'wellsfargoadvisors', 'wellsfargoemail'], null, /wells fargo cent(?:er|re)/],
+	['wells fargo', ['wellsfargo', 'wellsfargoadvisors', 'wellsfargoemail', BROADRIDGE], null, /wells fargo cent(?:er|re)/],
 	['chase', ['chase', 'jpmchase', 'jpmorgan', 'jpmorganchase', 'jpmorgansecurities'], /\b(?:bank(?:ing)?|card|credit|online|alerts?|security|support|fraud|customer|service|team|jpmorgan)\b/],
-	['bank of america', ['bankofamerica', 'bofa', 'bofaml', 'bofasecurities', 'merrill', 'merrilledge', 'merrilllynch', 'ml.com']],
+	['bank of america', ['bankofamerica', 'bofa', 'bofaml', 'bofasecurities', 'merrill', 'merrilledge', 'merrilllynch', 'ml.com', BROADRIDGE]],
 	[['american express', 'アメリカン・エキスプレス', 'アメックス'], ['americanexpress', 'aexp', 'amex', 'amexgiftcard', 'membershipmail', 'csid', 'breadfinancial']],
 	['facebook', ['facebook', 'facebookmail', 'meta', 'metamail']],
-	['instagram', ['instagram', 'facebookmail', 'meta', 'metamail']],
+	['instagram', ['instagram', 'facebookmail', 'meta', 'metamail'], null, /\b(?:follow|find|join|like) us on instagram\b/],
 	['whatsapp', ['whatsapp', 'facebookmail', 'meta', 'metamail']],
 	['meta', ['meta', 'metamail', 'facebook', 'facebookmail', 'instagram', 'fb.com', 'workplace.com'], qualified('meta', String.raw`for\s+business|business(?:\s+(?:suite|support|help(?:\s+cent(?:er|re))?))?|support|platforms?|ads(?:\s+(?:manager|support|team))?|verified|pay|security|accounts?\s+cent(?:er|re)|copyright|privacy|help\s+cent(?:er|re)`)],
 	[['linkedin', '领英'], ['linkedin']],
@@ -203,7 +206,7 @@ const BRANDS = [
 	['revolut', ['revolut']],
 	['klarna', ['klarna']],
 	// (Synchrony issues the Venmo credit card and writes of it)
-	['venmo', ['venmo', 'synchrony']],
+	['venmo', ['venmo', 'synchrony', 'synchronybank.com']],
 	['cash app', ['cash.app', 'square', 'squareup', 'block.xyz']],
 	['afterpay', ['afterpay', 'clearpay', 'squareup', 'block.xyz']],
 	['payoneer', ['payoneer']],
@@ -261,7 +264,7 @@ const BRANDS = [
 	[['td bank', 'td canada trust'], ['td', 'tdbank', 'tdcanadatrust', 'tdameritrade', 'tdnewissues', 'email-td', E_TRANSFER]],
 	['navy federal', ['navyfederal']],
 	['usaa', ['usaa']],
-	['charles schwab', ['schwab', 'aboutschwab']],
+	['charles schwab', ['schwab', 'aboutschwab', BROADRIDGE]],
 	['social security administration', ['ssa.gov']],
 	[['canada revenue agency', 'agence du revenu du canada', 'service canada'], CANADA],
 	[['canada post', 'postes canada'], ['canadapost', 'postescanada', 'canadapost-postescanada.ca'], null, POST_COMPOUND],
@@ -271,7 +274,7 @@ const BRANDS = [
 	['scotiabank', ['scotiabank', 'scotiamail', 'scotiabankcolpatria', E_TRANSFER], null, /scotiabank (?:cent(?:er|re)|saddledome|place|theatre)/],
 	['bmo', ['bmo', 'bmoharris', 'bmoinvestorline', E_TRANSFER], qualified('bmo', 'bank|harris|financial|online|alerts?|mastercard|investorline|nesbitt'), null, true],
 	['bank of montreal', ['bmo', 'bmoharris', E_TRANSFER]],
-	['cibc', ['cibc', E_TRANSFER], null, /cibc (?:run|square|theatre)/],
+	['cibc', ['cibc', 'cibcinvestorsedge.ca', E_TRANSFER], null, /cibc (?:run|square|theatre)/],
 	['desjardins', ['desjardins', E_TRANSFER], qualified('desjardins', 'bank|banque|caisses?|assurances?|insurance|group|groupe|online', String.raw`(?:caisses?|mouvement|services?|accès\s*d|acces\s*d)\s+desjardins|acc[eè]sd`)],
 
 	// The United Kingdom and Ireland
@@ -324,7 +327,7 @@ const BRANDS = [
 	['finanzonline', ['gv.at']],
 	[['swiss post', 'schweizerische post', 'la poste suisse'], ['post.ch', 'swisspost', 'postfinance'], null, POST_COMPOUND],
 	['postfinance', ['postfinance', 'post.ch']],
-	['ubs', ['ubs', 'credit-suisse'], null, null, true],
+	['ubs', ['ubs', 'credit-suisse', BROADRIDGE], null, null, true],
 	['credit suisse', ['credit-suisse', 'ubs']],
 	[['zürcher kantonalbank', 'zuercher kantonalbank'], ['zkb.ch']],
 	['swisscom', ['swisscom', 'bluewin.ch']],
@@ -630,7 +633,7 @@ const BRANDS = [
 	[['isracard', 'ישראכרט'], ['isracard']],
 	['ויזה כאל', ['cal-online.co.il']],
 	[['רשות המסים', 'ביטוח לאומי'], ['gov.il']],
-	['standard bank', ['standardbank', 'stanbicbank', 'stanbicibtc', 'stanbic'], null, /standard bank(?:ing)? (?:transfer|account|details|holiday|wire|practice|procedure|fee|charge)/],
+	['standard bank', ['standardbank', 'standardbank.coupahost.com', 'stanbicbank', 'stanbicibtc', 'stanbic'], null, /standard bank(?:ing)? (?:transfer|account|details|holiday|wire|practice|procedure|fee|charge)/],
 	['absa', ['absa']],
 	['capitec', ['capitec', 'capitecbank']],
 	['nedbank', ['nedbank']],
@@ -1053,6 +1056,10 @@ const DIGIT_LETTERS = {
 const DIGIT_IN_WORD = /(?<=\p{L})[013457]|[013457](?=\p{L})/u;
 const DIGITS_IN_WORDS = new RegExp(DIGIT_IN_WORD.source, 'gu');
 
+// (a word of its own: not inside a name or an address, after a ".", "_" or
+//  "@", or before one and more of it)
+const OWN_WORDS = /(?<![^\s"'([])[\p{L}\p{N}]+(?![.@_-]?[\p{L}\p{N}])/gu;
+
 function undigited(text, one) {
 	return text.replaceAll(DIGITS_IN_WORDS, digit => digit === '1' ? one : DIGIT_LETTERS[digit]);
 }
@@ -1063,11 +1070,16 @@ export function brandsIn(text) {
 		return found;
 	}
 
-	// (a 1 is an l or an i: "PayPa1", "L1nkedIn")
+	// (a 1 is an l or an i: "PayPa1", "L1nkedIn"; a brand of fewer than five
+	//  letters only in a word of its own, "DH1 Express", as one is read in a
+	//  name, an address or a code that has digits, "li.1rs" for the IRS)
 	for (const one of ['l', 'i']) {
-		for (const entry of brandsInText(undigited(text, one)).brands) {
-			if (!found.brands.some(other => other.names === entry.names)) {
-				found.brands.push({...entry, lookalike: true, digits: true});
+		const alone = text.replaceAll(OWN_WORDS, word => undigited(word, one));
+		for (const [reading, short] of [[undigited(text, one), false], [alone, true]]) {
+			for (const entry of brandsInText(reading).brands) {
+				if ((entry.brand.replaceAll(' ', '').length < 5) === short && !found.brands.some(other => other.names === entry.names)) {
+					found.brands.push({...entry, lookalike: true, digits: true});
+				}
 			}
 		}
 	}

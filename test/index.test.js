@@ -679,6 +679,20 @@ describe('link hosts', () => {
 		assert.deepEqual(blocked(result), ['bad1.example.org', 'bad2.example.org']);
 	});
 
+	it('does not look up the site of the recipients\' own domain in mail to them, as a shop\'s customers reply with its links', async () => {
+		const {scanner, asked} = withLookups();
+		const to = (...addresses) => ({session: {envelope: {rcptTo: addresses.map(address => ({address}))}}});
+		const reply = message({text: 'Re: my order, see https://bad1.example.org/orders/1 and https://bad2.example.net/x'});
+		const own = await scanner.scan(reply, to('shop@example.org', 'orders@mail.example.org'));
+		assert.deepEqual(blocked(own), ['bad2.example.net']);
+		assert.equal(own.results.uncheckedHosts, 0);
+		assert.ok(![...asked].some(name => name.includes('example.org')));
+		// (not in mail to several domains, which could pass a link off as one
+		//  of its recipients', nor in mail its sender signed in to send)
+		assert.deepEqual(blocked(await scanner.scan(reply, to('shop@example.org', 'jane@example.com'))), ['bad1.example.org', 'bad2.example.net']);
+		assert.deepEqual(blocked(await scanner.scan(reply, {...to('shop@example.org'), phishing: {authenticatedSender: true}})), ['bad1.example.org', 'bad2.example.net']);
+	});
+
 	it('reads the href of a tag attribute by attribute, and character references in it', async () => {
 		const {scanner} = withLookups();
 		// (with a text part of its own: otherwise mailparser writes one, with
