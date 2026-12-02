@@ -328,12 +328,11 @@ describe('SpamScanner detectors', () => {
 
 		// (but what passes as another domain earns nothing for a From address
 		//  under no top-level domain there is, nor for a display name that
-		//  writes a brand with lookalike letters, as one in plain letters
-		//  keeps it)
+		//  claims a brand it is not from, in lookalike letters or plain ones)
 		const signed = {
 			spf: {status: {result: 'pass'}, domain: 'sender.example'}, dkim: {results: [{status: {result: 'pass'}, signingDomain: 'sender.example'}]}, dmarc: {status: {result: 'none'}}, arc: {status: {result: 'none'}},
 		};
-		for (const [from, tests] of [['billing@mail.acme.zzq', ['FROM_UNKNOWN_TLD']], ['billing@example.com', ['DKIM_PASS', 'SPF_PASS']], ['root@nas.lan', ['DKIM_PASS', 'SPF_PASS']], [`=?UTF-8?B?${Buffer.from('P\u0251yp\u0251l').toString('base64')}?= <billing@example.com>`, ['FROM_NAME_BRAND', 'FROM_NAME_LOOKALIKE']], ['PayPal <billing@example.com>', ['DKIM_PASS', 'FROM_NAME_BRAND', 'SPF_PASS']]]) {
+		for (const [from, tests] of [['billing@mail.acme.zzq', ['FROM_UNKNOWN_TLD']], ['billing@example.com', ['DKIM_PASS', 'SPF_PASS']], ['root@nas.lan', ['DKIM_PASS', 'SPF_PASS']], [`=?UTF-8?B?${Buffer.from('P\u0251yp\u0251l').toString('base64')}?= <billing@example.com>`, ['FROM_NAME_BRAND', 'FROM_NAME_LOOKALIKE']], ['PayPal <billing@example.com>', ['FROM_NAME_BRAND']]]) {
 			assert.deepEqual(names(await scanner.scan(message({from, text: 'Please see the invoice.'}), {authenticationResults: signed})).sort(), tests, from);
 		}
 	});

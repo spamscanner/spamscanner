@@ -163,6 +163,10 @@ function noCreditReason(results, tests) {
 		return 'its display name and its subject claim a brand it is not from';
 	}
 
+	if ((fired('FROM_NAME_BRAND') || fired('SUBJECT_BRAND')) && fired('INVISIBLE_CHARACTERS')) {
+		return 'it claims a brand it is not from, with characters hidden inside its text';
+	}
+
 	if (fired('FROM_ADDRESS_BRAND') && fired('DECEPTIVE_LINK')) {
 		return 'its From address and its subject claim a brand it is not from, over a link that shows one site and goes to another';
 	}
@@ -212,6 +216,22 @@ function limitClassifier(tests, results, most) {
 	if (bayes?.score > most && !claimed && reason) {
 		bayes.score = round(most);
 		bayes.description += ` (at most ${bayes.score} points: ${reason})`;
+	}
+}
+
+// Nor does authentication earn credit under a display name that claims a
+// brand it is not from: passing shows only that the sender holds its own
+// domain, which anyone may register, as a domain bought to send mail under a
+// bank's or a social network's name does.
+function limitClaimedAuthentication(tests, results) {
+	if (!tests.some(test => test.name === 'FROM_NAME_BRAND' && test.score > 0)) {
+		return;
+	}
+
+	const checks = new Set((results.authentication?.score?.tests || []).map(test => test.name));
+	for (const test of tests.filter(test => test.score < 0 && checks.has(test.name))) {
+		test.score = 0;
+		test.description += ' (no credit: its display name claims a brand it is not from)';
 	}
 }
 
@@ -429,6 +449,7 @@ export function scoreResults(results, options) {
 	}
 
 	if (!noCredit) {
+		limitClaimedAuthentication(tests, results);
 		limitClassifier(tests, results, scores.bayesSpamAuthenticated);
 	}
 

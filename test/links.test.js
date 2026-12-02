@@ -556,6 +556,14 @@ describe('carriedLinkHosts on every shape of input', () => {
 			assert.ok(names(await scanner.scan(partner(`someone@${domain}`, `www.${domain}`, 'www.paypal.com'), known(domain, domain))).includes('DECEPTIVE_LINK'), domain);
 		}
 
+		// (nor does a known sender that passes DMARC claim a brand its display
+		//  name names, as a bank's co-branded card does; but a provider of
+		//  mailboxes, whose domain is anyone's, does)
+		const card = from => message({from, subject: 'Your statement is ready', text: 'Your statement is ready.'});
+		assert.ok(names(await scanner.scan(card('"Northwind American Express Card" <offers@info.bank.example>'), passed('bank.example'))).includes('FROM_NAME_BRAND'));
+		assert.ok(!names(await scanner.scan(card('"Northwind American Express Card" <offers@info.bank.example>'), known('bank.example', 'bank.example'))).includes('FROM_NAME_BRAND'));
+		assert.ok(names(await scanner.scan(card('"American Express" <someone@gmx.de>'), known('gmx.de', 'gmx.de'))).includes('FROM_NAME_BRAND'));
+
 		// (a shop's offer from a company, shown at one of the company's domains
 		//  and leading to another of them; not to anyone else's)
 		const offer = host => message({from: 'offers@mail.shop.example', subject: 'A gift with your order', html: `<p>Claim it at <a href="https://${host}/redeem">redeem.microsoft.com</a></p>`});

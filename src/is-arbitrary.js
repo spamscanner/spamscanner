@@ -415,6 +415,24 @@ function imitatesBrand({names}, domain) {
 	});
 }
 
+// Whether a display name that names a brand names its sender as well, as a
+// card issuer, a marketplace or a store writes the brand it serves
+// ("Contoso for your Amazon.com Store Card" from contosobank.example,
+// "Australia Post via Fabrikam Marketplace" from fabrikam.example): a word of five
+// letters or more that the name of the sender's domain starts with and is
+// most of, and that is none of the brand's words nor one phishing joins to a
+// brand's name ("secure", "support"), nor of an address or a domain it shows
+function namesSender(display, domain, brands) {
+	const name = (parseDomain(registrableDomain(domain)).domainWithoutSuffix ?? '').replaceAll('-', '');
+	const branded = new Set(brands.flatMap(({brand, names}) => [brand, ...names.map(entry => entry.name)]).flatMap(text => text.split(' ')));
+	const words = display.slice(0, MAX_DISPLAY).replaceAll(/\S*[.@]\S*/g, ' ').match(/[\p{L}\p{N}]+/gu) ?? [];
+	return words.some(word => word.length >= 5 && word.length * 5 >= name.length * 3 && name.startsWith(word) && !branded.has(word) && !JOINED_WORDS.includes(word));
+}
+
+// (a sender that passes DMARC and is known, see phishing.knownSenders, or
+//  that its display name names)
+const speaksFor = (display, domain, brands, {passes, known}) => passes && (known || namesSender(display, domain, brands));
+
 // The domain of the sender a privacy relay sent a message on for, which
 // writes it into the address it sends from; or undefined. The relay's own
 // domain authenticates such a message, so its display name is read against
@@ -441,15 +459,28 @@ const RELAYS = [
 //  after a ".")
 const RELAY_NAMED = /^(?:[a-z]{20,64}|[^@]{1,64}_at_[^@]{1,255}_[a-z]{5,10})@(?:simplelogin\.co|passmail\.net)$/;
 const NAMED_SENDER = /\s-\s[^\s@]{1,64} at ([a-z\d.-]{1,255})$/;
+// (forwarding services that write the sender's address at the end of the
+//  display name of mail they send on from their own servers, under their
+//  users' addresses, which may be at the users' own domains: Addy.io's
+//  "Shop 'news at shop.example.com'", Sneakemail's "Shop
+//  news-at-shop.example.com |label|"; read only in mail from those servers)
+const SHOWN_BY_RELAY = new Map([
+	['addy.io', /\s'[^\s@']{1,64} at ([a-z\d.-]{1,255})'$/],
+	['anonaddy.me', /\s'[^\s@']{1,64} at ([a-z\d.-]{1,255})'$/],
+	['sneakemail.com', /\s[^\s@|]{1,64}-at-([a-z\d.-]{1,255})(?:\s\|[^|]{0,100}\|)?$/],
+]);
 const passesDmarc = authentication => authentication?.dmarc?.status?.result === 'pass';
-function relayedDomain(address, authentication, name = '') {
+function relayedDomain(address, authentication, name = '', client = '') {
 	if (!passesDmarc(authentication)) {
 		return undefined;
 	}
 
 	const lower = address.toLowerCase();
 	const [, named] = RELAYS.map(relay => lower.match(relay)).find(Boolean) ?? [];
-	const shown = named === undefined && RELAY_NAMED.test(lower) ? name.toLowerCase().match(NAMED_SENDER)?.[1] : undefined;
+	const relay = SHOWN_BY_RELAY.get(client);
+	const shown = named === undefined && RELAY_NAMED.test(lower)
+		? name.toLowerCase().match(NAMED_SENDER)?.[1]
+		: (named === undefined && relay ? name.toLowerCase().slice(0, MAX_DISPLAY).match(relay)?.[1] : undefined);
 	const domain = shown ?? (named?.includes('.') ? named : named?.replaceAll('_', '.'));
 	return domain !== undefined && parseDomain(domain).isIcann ? domain : undefined;
 }
@@ -513,7 +544,7 @@ const shownName = (from, relay) => (typeof from.name === 'string' && !relay ? fr
 // set up for; what claims its reader's address without passing is
 // SELF_SPOOF's).
 function nameOf(from, session, authentication) {
-	const relayed = relayedDomain(from.address, authentication, typeof from.name === 'string' ? from.name : '');
+	const relayed = relayedDomain(from.address, authentication, typeof from.name === 'string' ? from.name : '', session.resolvedRootClientHostname);
 	const own = from.address.toLowerCase();
 	const rcptTo = Array.isArray(session.envelope?.rcptTo) ? session.envelope.rcptTo : [];
 	const toItself = rcptTo.length > 0 && rcptTo.every(rcpt => String(rcpt?.address).toLowerCase() === own);
@@ -758,6 +789,8 @@ function sextortionPoints(subject, text, html) {
  * @param {object} [options.session] - see buildSessionInfo
  * @param {object} [options.authentication] - result of authenticate(), if run
  * @param {Date} [options.now]
+ * @param {boolean} [options.known] - whether the sender is a known sender
+ *   (see phishing.knownSenders)
  * @returns {{isArbitrary: boolean, score: number, reasons: string[], rules: Array<{name: string, score: number, message: string, subject?: boolean, mailbox?: boolean}>, category: string|null, unnamedHost: boolean}}
  *   (`subject`: of FROM_NAME_BRAND, whether the subject names the brand too;
  *   `mailbox`: whether the From domain is a provider of mailboxes)
@@ -842,7 +875,11 @@ export function isArbitrary(mail, options) {
 		const {small: named, brands} = brandsIn(claimed ? written.replace(ADDRESSES, ' ') : written);
 		const inSubject = brandsIn(subject.slice(0, MAX_DISPLAY).replaceAll(ADDRESSES, ' '));
 		if (brands.length > 0) {
-			if (!brands.some(entry => isOfficial(entry, sender, named))) {
+			// (nor of a known sender that passes DMARC, whose display name
+			//  names a brand it carries, as a bank's co-branded card does,
+			//  "Northwind American Express Card"; nor of a sender whose display
+			//  name names it as well, see namesSender)
+			if (!brands.some(entry => isOfficial(entry, sender, named)) && !speaksFor(name, sender, brands, {passes, known: options.known === true})) {
 				// (a domain with the brand in it that passes DMARC is the
 				//  brand's partner or its own more often than not, e.g.
 				//  insurer-santander.example: it imitates the brand only in

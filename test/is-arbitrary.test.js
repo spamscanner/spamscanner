@@ -755,6 +755,39 @@ describe('isArbitrary', () => {
 
 		assert.deepEqual(isArbitrary({from: {value: [{address: 'abcdefghijklmnopqrstuvwx@simplelogin.co'}]}}, {authentication: pass}).rules, []);
 	});
+	it('reads a brand in the display name of a known sender, or of a sender the name names as well, for no claim', () => {
+		const pass = {dmarc: {status: {result: 'pass'}}};
+		const fail = {dmarc: {status: {result: 'fail'}}};
+		const rules = (name, address, options = {}) => isArbitrary({from: {value: [{name, address}]}}, {authentication: pass, ...options}).rules.map(rule => rule.name);
+		// (a bank's co-branded card, from a known sender that passes DMARC)
+		assert.deepEqual(rules('Northwind\'s American Express Card', 'offers@info.bank.example', {known: true}), []);
+		assert.deepEqual(rules('Northwind\'s American Express Card', 'offers@info.bank.example'), ['FROM_NAME_BRAND']);
+		assert.deepEqual(rules('Northwind\'s American Express Card', 'offers@info.bank.example', {known: true, authentication: fail}), ['FROM_NAME_BRAND']);
+		// (a card issuer, a marketplace that names itself beside the brand)
+		for (const [name, address] of [['Contoso for your Amazon.com Store Card', 'notice@mail.contosobank.example'], ['\'Australia Post\' via Fabrikam Marketplace', 'orders@em1.orders.fabrikam.example']]) {
+			assert.deepEqual(rules(name, address), [], name);
+			assert.deepEqual(rules(name, address, {authentication: fail}), ['FROM_NAME_BRAND'], name);
+		}
+
+		// (not a word phishing joins to a brand, a brand's own word, a word
+		//  that is little of the domain's name, one of an address or a
+		//  domain the name shows, or none)
+		for (const [name, address] of [['Facebook Security', 'alert@security-notice.example'], ['PayPal Billing', 'billing@billingcenter.example'], ['PayPal', 'service@paypal-account.example'], ['PayPal service@contoso.example', 'service@contoso.example'], ['Charles Schwab Alerts', 'alerts@mta.fortune-notice.example']]) {
+			assert.deepEqual(rules(name, address), ['FROM_NAME_BRAND'], name);
+		}
+	});
+
+	it('reads the display name of mail a forwarding service sent on from its servers against the sender it shows', () => {
+		const pass = {dmarc: {status: {result: 'pass'}}};
+		const rules = (name, address, client) => isArbitrary({from: {value: [{name, address}]}}, {authentication: pass, session: {resolvedClientHostname: client}}).rules.map(rule => rule.name);
+		for (const [name, address, client] of [['Stripe \'support at stripe.com\'', 'alias@shop.example', 'mail.anonaddy.me'], ['PayPal service-at-paypal.com |Shopping|', 'a1b2c3@sneakemail.com', 'mx.sneakemail.com']]) {
+			assert.deepEqual(rules(name, address, client), [], name);
+			// (not from another server, nor against another sender it shows)
+			assert.deepEqual(rules(name, address, 'mail.relay.example'), ['FROM_NAME_BRAND'], name);
+			assert.deepEqual(rules(name.replace('stripe.com', 'billing.example.org').replace('paypal.com', 'billing.example.org'), address, client), ['FROM_NAME_BRAND'], name);
+		}
+	});
+
 	it('tells a sender no name answers for: one that does not authenticate, from an address with no reverse DNS', () => {
 		const mail = {from: {value: [{address: 'offers@shop.example'}]}};
 		const unnamed = (authentication, session) => isArbitrary(mail, {authentication, session}).unnamedHost;

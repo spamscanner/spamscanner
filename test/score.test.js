@@ -131,11 +131,12 @@ describe('scoreResults', () => {
 		const ham = scoreResults({...results, classification: {probability: 0.001}});
 		assert.equal(ham.score, 2);
 		assert.equal(ham.tests[0].description, 'Classifier spam probability 0.1% (no credit: its display name and its subject claim a brand it is not from)');
-		// (with its credit when only its display name does, or when the
-		//  rule's points are turned off)
+		// (when only its display name does, its classifier keeps its credit
+		//  but its authentication earns none, see the next test; all of it
+		//  when the rule's points are turned off)
 		const named = {...results, arbitrary: {rules: [{...results.arbitrary.rules[0], subject: false}]}};
-		assert.equal(scoreResults(named).isSpam, false);
-		assert.deepEqual(scoreResults(named).tests.map(test => test.name), ['BAYES_95', 'FROM_NAME_BRAND', 'SPF_PASS', 'DKIM_PASS', 'DMARC_PASS']);
+		assert.deepEqual(scoreResults(named).tests.map(test => test.name), ['BAYES_95', 'FROM_NAME_BRAND']);
+		assert.equal(scoreResults({...named, classification: {probability: 0.001}}).score, -0.5);
 		assert.equal(scoreResults(results, {scores: {FROM_NAME_BRAND: 0}}).isSpam, false);
 		// (and the receiver's own trust still counts)
 		assert.equal(scoreResults({...results, reputation: {isAllowlisted: true, allowlistValue: 'x'}}).isSpam, false);
@@ -255,20 +256,20 @@ describe('scoreResults', () => {
 		assert.equal(claimed.score, DEFAULT_SCORES.bayesSpam + 2);
 		// (nor under the name of a brand the message is not from, whose DMARC
 		//  pass is a provider of mailboxes' or a domain bought to send it:
-		//  the name alone keeps the credit, and with the classifier sure of
-		//  it the message is spam)
+		//  its authentication earns no credit, and with the classifier sure
+		//  of it the message is spam)
 		const brand = {
 			name: 'FROM_NAME_BRAND', score: 2, message: 'Display name says a brand', subject: false,
 		};
 		const named = rules => scoreResults({classification: {probability: 0.9995}, authentication: passing, arbitrary: {rules}});
 		for (const rules of [[{...brand, mailbox: true}], [brand]]) {
 			assert.equal(named(rules).tests.find(test => test.name === 'BAYES_999').score, DEFAULT_SCORES.bayesSpam);
-			assert.equal(named(rules).score, 5.75);
+			assert.equal(named(rules).score, 8.25);
 			assert.equal(named(rules).isSpam, true);
 		}
 
 		// (a classifier less sure of it does not mark it)
-		assert.equal(scoreResults({classification: {probability: 0.97}, authentication: passing, arbitrary: {rules: [brand]}}).isSpam, false);
+		assert.equal(scoreResults({classification: {probability: 0.9}, authentication: passing, arbitrary: {rules: [brand]}}).isSpam, false);
 
 		// (the cap is a setting key, as the two ends are; and gone with the
 		//  credit when DMARC_PASS is set to none)
@@ -400,13 +401,47 @@ describe('scoreResults', () => {
 		assert.equal(result.score, 5);
 		assert.equal(result.isSpam, true);
 		assert.equal(result.tests[0].description, 'Classifier spam probability 0.1% (no credit: its display name writes a brand it is not from with lookalike letters)');
-		// (with its credit when the rule's points are turned off, as a name
-		//  in plain letters has it)
+		// (with the classifier's credit when the rule's points are turned off,
+		//  as a name in plain letters has it, but none for authentication)
 		const plain = scoreResults(results, {scores: {FROM_NAME_LOOKALIKE: 0}});
-		assert.equal(plain.score, -3);
+		assert.equal(plain.score, -0.5);
 		assert.equal(plain.isSpam, false);
 		// (and the receiver's own trust still counts)
 		assert.equal(scoreResults({...results, reputation: {isAllowlisted: true, allowlistValue: 'x'}}).isSpam, false);
+	});
+
+	it('gives authentication no credit under a display name that claims a brand it is not from', () => {
+		const passing = {score: {tests: [{name: 'DKIM_PASS', score: -0.5}, {name: 'SPF_PASS', score: -0.5}, {name: 'DMARC_PASS', score: -1.5}, {name: 'ARC_PASS', score: -0.5}]}};
+		const brand = {name: 'FROM_NAME_BRAND', score: 2, message: 'Display name says "facebook" but the message is from login-notice.example'};
+		// (a domain bought to send it, which the classifier is fairly sure of:
+		//  3.7 + 2 - 3 was not spam)
+		const result = scoreResults({classification: {probability: 0.97}, authentication: passing, arbitrary: {rules: [brand]}});
+		assert.equal(result.isSpam, true);
+		assert.deepEqual(result.tests.map(test => test.name), ['BAYES_95', 'FROM_NAME_BRAND']);
+		// (the classifier keeps its credit, and the receiver's own trust counts)
+		assert.equal(scoreResults({classification: {probability: 0.001}, authentication: passing, arbitrary: {rules: [brand]}}).score, -0.5);
+		assert.equal(scoreResults({
+			classification: {probability: 0.97}, authentication: passing, arbitrary: {rules: [brand]}, reputation: {isAllowlisted: true, allowlistValue: 'x'},
+		}).isSpam, false);
+		// (as before without the claim, or with its points turned off)
+		assert.equal(scoreResults({classification: {probability: 0.97}, authentication: passing}).isSpam, false);
+		assert.equal(scoreResults({classification: {probability: 0.97}, authentication: passing, arbitrary: {rules: [brand]}}, {scores: {FROM_NAME_BRAND: 0}}).isSpam, false);
+	});
+
+	it('gives a message that claims a brand with characters hidden in its text no credit', () => {
+		const results = {
+			classification: {probability: 0.1},
+			obfuscation: {invisible: 12},
+			authentication: {score: {tests: []}},
+			arbitrary: {rules: [{name: 'SUBJECT_BRAND', score: 3, message: 'The subject names "apple" but the message is from cloud-notice.example and does not authenticate'}]},
+		};
+		const result = scoreResults(results);
+		assert.equal(result.score, 5);
+		assert.equal(result.isSpam, true);
+		assert.match(result.tests[0].description, /no credit: it claims a brand it is not from, with characters hidden inside its text/);
+		// (not without the claim, or without the hidden characters)
+		assert.equal(scoreResults({...results, arbitrary: {rules: []}}).isSpam, false);
+		assert.equal(scoreResults({...results, obfuscation: {}}).isSpam, false);
 	});
 
 	it('adds or removes points for the language model\'s verdict, scaled by confidence', () => {

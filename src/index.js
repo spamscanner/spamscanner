@@ -1307,7 +1307,7 @@ export class SpamScanner {
 				signedIn: config.phishing?.authenticatedSender === true,
 			}),
 		];
-		const arbitrary = config.arbitrary === false ? {rules: [], score: 0, reasons: []} : isArbitrary(mail, {session, authentication});
+		const arbitrary = config.arbitrary === false ? {rules: [], score: 0, reasons: []} : isArbitrary(mail, {session, authentication, known: isKnownSender(fromDomain(mail), config.phishing?.knownSenders)});
 		// ("en-US" and "eng" are English too)
 		const allowed = (config.allowedLanguages || []).map(code => normalizeLanguageCode(code)).filter(Boolean);
 		const language = {
