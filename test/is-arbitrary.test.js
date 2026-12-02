@@ -777,6 +777,25 @@ describe('isArbitrary', () => {
 		}
 	});
 
+	it('marks a brand claim of an alias service its user runs, which shows the brand\'s own address, as forwarded', () => {
+		const pass = {dmarc: {status: {result: 'pass'}}};
+		const fail = {dmarc: {status: {result: 'fail'}}};
+		const claim = (name, address, authentication = pass) => isArbitrary({from: {value: [{name, address}]}}, {authentication}).rules.find(rule => rule.name === 'FROM_NAME_BRAND');
+		// (Addy.io's software on a server of the user's own: still a claim, as
+		//  any sender may write so, but forwarded)
+		assert.equal(claim('Stripe \'support at stripe.com\'', 'alias+support=stripe.com@user.example').forwarded, true);
+		// (not without both addresses, of the brand, the same, or passing)
+		for (const [name, address, authentication] of [
+			['Stripe \'support at stripe.com\'', 'alias@user.example'],
+			['Stripe \'support at stripe.com\'', 'alias+billing=stripe.com@user.example'],
+			['Stripe \'support at billing.example\'', 'alias+support=billing.example@user.example'],
+			['Stripe', 'alias+support=stripe.com@user.example'],
+			['Stripe \'support at stripe.com\'', 'alias+support=stripe.com@user.example', fail],
+		]) {
+			assert.equal(claim(name, address, authentication).forwarded, undefined, name);
+		}
+	});
+
 	it('reads the display name of mail a forwarding service sent on from its servers against the sender it shows', () => {
 		const pass = {dmarc: {status: {result: 'pass'}}};
 		const rules = (name, address, client) => isArbitrary({from: {value: [{name, address}]}}, {authentication: pass, session: {resolvedClientHostname: client}}).rules.map(rule => rule.name);

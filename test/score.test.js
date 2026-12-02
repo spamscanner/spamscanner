@@ -426,6 +426,9 @@ describe('scoreResults', () => {
 		// (as before without the claim, or with its points turned off)
 		assert.equal(scoreResults({classification: {probability: 0.97}, authentication: passing}).isSpam, false);
 		assert.equal(scoreResults({classification: {probability: 0.97}, authentication: passing, arbitrary: {rules: [brand]}}, {scores: {FROM_NAME_BRAND: 0}}).isSpam, false);
+		// (nor one an alias service its user runs forwards, which keeps its
+		//  credit)
+		assert.equal(scoreResults({classification: {probability: 0.97}, authentication: passing, arbitrary: {rules: [{...brand, forwarded: true}]}}).isSpam, false);
 	});
 
 	it('gives a message that claims a brand with characters hidden in its text no credit', () => {

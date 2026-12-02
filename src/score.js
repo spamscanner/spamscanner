@@ -224,7 +224,9 @@ function limitClassifier(tests, results, most) {
 // domain, which anyone may register, as a domain bought to send mail under a
 // bank's or a social network's name does.
 function limitClaimedAuthentication(tests, results) {
-	if (!tests.some(test => test.name === 'FROM_NAME_BRAND' && test.score > 0)) {
+	// (not one an alias service its user runs forwards, which shows the
+	//  brand's own address, see forwardedFrom in is-arbitrary)
+	if (!tests.some(test => test.name === 'FROM_NAME_BRAND' && test.score > 0) || results.arbitrary.rules.some(rule => rule.name === 'FROM_NAME_BRAND' && rule.forwarded)) {
 		return;
 	}
 

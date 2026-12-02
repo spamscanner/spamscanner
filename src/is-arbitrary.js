@@ -429,6 +429,26 @@ function namesSender(display, domain, brands) {
 	return words.some(word => word.length >= 5 && word.length * 5 >= name.length * 3 && name.startsWith(word) && !branded.has(word) && !JOINED_WORDS.includes(word));
 }
 
+// The domain of the sender an alias service run by its user (Addy.io's
+// software on a server of their own) shows a message is forwarded for: its
+// address in the display name, "Shop 'news at shop.example.com'", and in the
+// address the service sends from, "alias+news=shop.example.com@user.example";
+// or undefined
+const FORWARDED_NAME = /\s'([^\s@']{1,64}) at ([a-z\d.-]{1,255})'$/;
+function forwardedFrom(display, address) {
+	const [, local, domain] = display.slice(0, MAX_DISPLAY).match(FORWARDED_NAME) ?? [];
+	return domain !== undefined && address.toLowerCase().includes(`+${local}=${domain}@`) ? domain : undefined;
+}
+
+// (`forwarded` on a FROM_NAME_BRAND rule of such a message that passes DMARC,
+//  of a brand whose own address it shows)
+function markForwarded(rule, {display, address, brands, named, passes}) {
+	const domain = passes ? forwardedFrom(display, address) : undefined;
+	if (domain !== undefined && brands.some(entry => isOfficial(entry, domain, named, false))) {
+		rule.forwarded = true;
+	}
+}
+
 // (a sender that passes DMARC and is known, see phishing.knownSenders, or
 //  that its display name names)
 const speaksFor = (display, domain, brands, {passes, known}) => passes && (known || namesSender(display, domain, brands));
@@ -890,6 +910,13 @@ export function isArbitrary(mail, options) {
 				//  scoreResults; but for such a domain)
 				const rule = hit('FROM_NAME_BRAND', 2, `Display name says "${brands[0].brand}" but the message is from ${fromRoot}`, 'PHISHING');
 				rule.subject = !(imitated && passes) && brands.some(entry => inSubject.brands.some(other => other.names === entry.names));
+				// (one an alias service a user runs itself forwards, which shows
+				//  the brand's own address, keeps its credit, see
+				//  forwardedFrom; it is not read against that address, as one
+				//  from the service's own servers is)
+				markForwarded(rule, {
+					display: name, address: from.address, brands, named, passes,
+				});
 				// (a brand's name over an address anyone can open at a
 				//  provider of mailboxes: its DMARC pass is the provider's,
 				//  so the classifier is not held back, see scoreResults)
