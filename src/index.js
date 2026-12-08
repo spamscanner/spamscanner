@@ -18,7 +18,7 @@ import {normalizeLanguageCode} from './language.js';
 import {LLMClassifier} from './llm.js';
 import {loadDefaultModel, loadModel, saveModel} from './model.js';
 import {
-	expandAttachments, isAttachedMessage, isDeliveryReport, namedTextParts, parseWithin,
+	expandAttachments, isAggregateReport, isAttachedMessage, isDeliveryReport, namedTextParts, parseWithin,
 } from './parse.js';
 import {
 	ReputationChecker, asciiHostname, matchList, reputationValues, trustReputation, trustedReputationValues,
@@ -26,6 +26,7 @@ import {
 import {
 	drawnQrCode, drawnQrImages, qrCodesOf, qrSources,
 } from './qr.js';
+import {SHARED_TRACKERS} from './providers.js';
 import {scoreResults} from './score.js';
 import {
 	extractLinks, getFeatures, isDeceptiveLink, isMailbox, obfuscationOf, registrableDomain, scriptLinks, segmentWords, unwrapLink,
@@ -418,6 +419,10 @@ function deceptiveFinding(link, unlessAuthenticated) {
 		message: `A link shows "${link.text}" but goes to ${link.host}`,
 	});
 }
+
+// Whether a message is a report in a standard form, whose own words the
+// classifier does not read (see scan)
+const isReport = mail => isDeliveryReport(mail) || isAggregateReport(mail);
 
 /**
  * The registrable domains that authenticated a message: of each DKIM
@@ -1001,6 +1006,7 @@ export class SpamScanner {
 			config.phishing.cloudflare && checked.length > 0 ? cloudflare() : {found: [], unanswered: 0},
 			config.dnsbl.domain?.length > 0 && domains.length > 0 ? withTimeout(this.dns.checkDomains(domains, config.dnsbl.domain), linkTimeout, []) : [],
 		]);
+		const tracked = host => SHARED_TRACKERS.has(host);
 		for (const {host, category} of cloudflareResult.found) {
 			phishing.push(finding(category === 'malware'
 				? {
@@ -1012,9 +1018,12 @@ export class SpamScanner {
 					//  domain, a partner's or a page one of its alerts reports,
 					//  only when the sender signed the message itself: a site's
 					//  service that sends what its users write passes DMARC by
-					//  SPF alone)
-					unlessAuthenticated: known,
-					...(known && registrableDomain(host) !== registrableDomain(from) ? {unlessSigned: true} : {}),
+					//  SPF alone.
+					//  Nor a mailing service's click tracking host that all of its
+					//  customers share, in mail of any sender that passes DMARC: a
+					//  block on it is for another customer's link)
+					unlessAuthenticated: known || tracked(host),
+					...(known && !tracked(host) && registrableDomain(host) !== registrableDomain(from) ? {unlessSigned: true} : {}),
 					...(quotedHosts.has(host) ? {quoted: true} : {}),
 					message: `Link hostname ${host} is blocked by Cloudflare's malware filtering as phishing or malware`,
 				}
@@ -1243,8 +1252,12 @@ export class SpamScanner {
 		// else is checked as in any message. (Not one whose own text links
 		// anywhere, which a mail server's does not: it is read as any message,
 		// so the type is no way around the classifier for a message that asks
-		// to follow a link.)
-		const classification = this.getClassification(isDeliveryReport(mail) && extracted.links.length === 0
+		// to follow a link.) Nor has it a say on a DMARC aggregate report
+		// without links: one is the same few words and a file of counts for
+		// every domain, which receivers that do not set their own domain up
+		// send too, and their words alone marked those as spam beside the
+		// failure.
+		const classification = this.getClassification(isReport(mail) && extracted.links.length === 0
 			? (opened[0] ? getFeatures(opened[0], {maxLength: config.maxLength}).features : [])
 			: extracted.features);
 		// (every link host of the message and of what it carries, when link

@@ -593,7 +593,7 @@ describe('isArbitrary', () => {
 
 		// (a domain a brand's service is run on for it, and the network that
 		//  sends a bank's notices of a transfer under the bank's name)
-		for (const from of ['PayPal <x@paypal.managepci.com>', 'au PAY マーケット <x@wowma.jp>', 'ドコモSMTBネット銀行 <x@netbk.co.jp>', 'Scotiabank <x@mail.interac.ca>', 'BMO Bank of Montreal <x@mail.interac.ca>', 'RBC Royal Bank <x@mail.interac.ca>', 'Royal Bank of Canada <x@mail.interac.ca>', 'TD Canada Trust <x@mail.interac.ca>', 'CIBC <x@mail.interac.ca>', 'Caisses Desjardins <x@mail.interac.ca>', 'Bank of Montreal <x@mail.interac.ca>']) {
+		for (const from of ['PayPal <x@paypal.managepci.com>', 'Rakuten Viki <x@marketing.viki.com>', 'DPD <x@trustpilotmail.com>', 'au PAY マーケット <x@wowma.jp>', 'ドコモSMTBネット銀行 <x@netbk.co.jp>', 'Scotiabank <x@mail.interac.ca>', 'BMO Bank of Montreal <x@mail.interac.ca>', 'RBC Royal Bank <x@mail.interac.ca>', 'Royal Bank of Canada <x@mail.interac.ca>', 'TD Canada Trust <x@mail.interac.ca>', 'CIBC <x@mail.interac.ca>', 'Caisses Desjardins <x@mail.interac.ca>', 'Bank of Montreal <x@mail.interac.ca>']) {
 			assert.deepEqual(names(isArbitrary(await parse(message({from})))), [], from);
 		}
 

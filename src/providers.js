@@ -41,6 +41,11 @@ export const CLICK_TRACKERS = [
 	'klclick.com',
 	...numbered('klclick', 1, 5),
 	'klaviyomail.com',
+	// TalkBox (tk.ht), RD Station (app.rdstation.email) and Locaweb
+	// (emktlw.com.br), by the links of their customers' mail
+	'tk.ht',
+	'rdstation.email',
+	'emktlw.com.br',
 	// Mailjet (*.mjt.lu)
 	'mjt.lu',
 	// Salesforce Marketing Cloud (click.exacttarget.com, cl.exct.net)
@@ -245,6 +250,11 @@ export const CLICK_TRACKERS = [
 	'lsems.gravityzone.bitdefender.com',
 	'linkscan.io',
 ];
+
+// The click tracking hosts every customer of a mailing service links through
+// (not a host of one customer's, "u1234.ct.sendgrid.net"): a block on one is
+// for another customer's link (see checkLinks)
+export const SHARED_TRACKERS = new Set(['tk.ht', 'app.rdstation.email', 'emktlw.com.br']);
 
 // Providers of mailboxes to the public, where an address is anyone's and
 // not the provider's own (see isMailbox, which also knows the providers

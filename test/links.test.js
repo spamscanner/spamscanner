@@ -684,6 +684,30 @@ describe('carriedLinkHosts on every shape of input', () => {
 		assert.ok(names(await scanner.scan(mailbox, {authenticationResults: {dmarc: {status: {result: 'pass'}, domain: 'gmail.com'}}, phishing: {knownSenders: ['gmail.com']}})).includes('MALICIOUS_DOMAIN'));
 	});
 
+	it('does not count a blocked click tracking host of a mailing service in mail that passes DMARC', async () => {
+		const names = result => result.tests.map(test => test.name);
+		const scanner = new SpamScanner({classifier: false, dns: {resolve4: async (name, servers) => (servers === CLOUDFLARE_PLAIN ? ['192.0.2.1'] : ['0.0.0.0'])}});
+		const raw = host => message({from: 'news@club.example', subject: 'This week', html: `<p><a href="https://${host}/c/1">Book now</a></p>`});
+		const passed = {authenticationResults: {dmarc: {status: {result: 'pass'}, domain: 'club.example'}}};
+		for (const host of ['tk.ht', 'app.rdstation.email', 'emktlw.com.br']) {
+			const result = await scanner.scan(raw(host), passed);
+			assert.ok(!names(result).includes('MALICIOUS_DOMAIN'), host);
+			// (found all the same)
+			assert.deepEqual(result.results.phishing.map(item => item.type), ['malicious_domain'], host);
+			// (and it counts in mail that does not pass)
+			assert.ok(names(await scanner.scan(raw(host))).includes('MALICIOUS_DOMAIN'), host);
+			assert.ok(names(await scanner.scan(raw(host), {authenticationResults: {dmarc: {status: {result: 'fail'}, domain: 'club.example', policy: 'none'}}})).includes('MALICIOUS_DOMAIN'), host);
+		}
+
+		// (a tracking host of one customer's counts: a block on it is that
+		//  customer's)
+		assert.ok(names(await scanner.scan(raw('u1.ct.sendgrid.net'), passed)).includes('MALICIOUS_DOMAIN'));
+		// (any other blocked host counts, also beside a tracker's)
+		assert.ok(names(await scanner.scan(raw('pay.shop.example'), passed)).includes('MALICIOUS_DOMAIN'));
+		const both = message({from: 'news@club.example', subject: 'This week', html: '<p><a href="https://tk.ht/c/1">Book now</a> <a href="https://pay.shop.example/">Pay</a></p>'});
+		assert.ok(names(await scanner.scan(both, passed)).includes('MALICIOUS_DOMAIN'));
+	});
+
 	it('reads each document an iframe or data: URL holds once, so repeating one does not use up the documents read', () => {
 		const frames = Array.from({length: 400}, (_, i) => `<iframe srcdoc="<a href=https://h${i % 5}.example.com/>x</a>"></iframe>`).join('');
 		const result = read({html: frames});

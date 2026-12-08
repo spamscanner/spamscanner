@@ -3,7 +3,7 @@ import {Buffer} from 'node:buffer';
 import {describe, it} from 'node:test';
 import SpamScanner, {unwrapLink} from '../src/index.js';
 import {
-	expandAttachments, isAttachedMessage, isDeliveryReport, namedTextParts, parseMessage, parseWithin,
+	expandAttachments, isAggregateReport, isAttachedMessage, isDeliveryReport, namedTextParts, parseMessage, parseWithin,
 } from '../src/parse.js';
 import {message, SPAM} from './helpers/index.js';
 
@@ -417,5 +417,48 @@ describe('delivery status notifications', () => {
 		//  mail server's does not: its type is no way around the classifier)
 		const linked = report('postfix', ordinary).replace(notice, `${spamText}\r\nhttps://promo-deals.example/claim\r\n`);
 		assert.ok((await scanner.scan(linked)).results.classification.probability > 0.9);
+	});
+
+	it('leaves a DMARC aggregate report without links to everything but the classifier', async () => {
+		const scanner = new SpamScanner(offline);
+		const file = 'receiver.example!customer.example!1796688000!1796774399.xml.gz';
+		const gzip = Buffer.from([0x1F, 0x8B, 8, 0, 0, 0, 0, 0]);
+		const aggregate = (overrides = {}) => message({
+			from: 'DMARC Reports <reports@receiver.example>', subject: 'Report Domain: customer.example Submitter: receiver.example Report-ID: <2026.12.08.1@receiver.example>', text: spamText, attachments: [{filename: file, content: gzip}], ...overrides,
+		});
+		const is = async raw => isAggregateReport((await scanner.parse(raw)).mail);
+		assert.equal(await is(aggregate()), true);
+		for (const [filename, content] of [['receiver.example!customer.example!1796688000!1796774399!id-1.zip', 'PK\u0003\u0004'], ['receiver.example!customer.example!1796688000!1796774399.xml', '<?xml version="1.0"?>']]) {
+			assert.equal(await is(aggregate({attachments: [{filename, content: Buffer.from(content, 'latin1')}]})), true, filename);
+		}
+
+		// (not by its subject alone, or with any other file, or a second one)
+		const others = [
+			{attachments: []},
+			{subject: 'Your report is ready'},
+			{attachments: [{filename: 'report.xml.gz', content: gzip}]},
+			// (a file that is no archive or XML, and more text than a report has)
+			{attachments: [{filename: file, content: Buffer.from('report')}]},
+			{text: `${spamText}\n`.repeat(8)},
+			{attachments: [{filename: 'receiver.example!customer.example!1796688000!1796774399.html', content: gzip}]},
+			{attachments: [{filename: file, content: gzip}, {filename: 'invoice.pdf', content: Buffer.from('%PDF-1.4')}]},
+		];
+		for (const other of others) {
+			assert.equal(await is(aggregate(other)), false, JSON.stringify(Object.keys(other)));
+			assert.ok((await scanner.scan(aggregate(other))).results.classification.probability > 0.9);
+		}
+
+		assert.equal(isAggregateReport({}), false);
+		assert.equal(isAggregateReport({subject: 'Report Domain: a.example Submitter: b.example Report-ID: 1', attachments: [{filename: file}]}), false);
+		assert.equal(isAggregateReport({subject: 'Report Domain: a.example Submitter: b.example Report-ID: 1', attachments: [{filename: file, content: gzip}]}), true);
+		assert.equal(isAggregateReport(), false);
+		const result = await scanner.scan(aggregate());
+		assert.equal(result.results.classification.category, 'unsure');
+		assert.equal(result.isSpam, false);
+		// (one whose text links somewhere is read as any message)
+		assert.ok((await scanner.scan(aggregate({text: `${spamText}\nhttps://promo-deals.example/claim\n`}))).results.classification.probability > 0.9);
+		// (and everything else is checked)
+		const exe = Buffer.concat([Buffer.from('MZ'), Buffer.alloc(0x3A), Buffer.from([0x40, 0, 0, 0]), Buffer.from('PE\0\0')]);
+		assert.ok(names(await scanner.scan(aggregate({attachments: [{filename: file, content: exe}]}))).some(name => name.includes('EXECUTABLE')));
 	});
 });

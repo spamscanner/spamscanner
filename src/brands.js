@@ -107,7 +107,9 @@ const AMAZON = ['amazon', 'amazon.com.be', 'amazonaws', 'amazonses', 'amazonpay'
 const MICROSOFT = ['microsoft', 'microsoftonline', 'microsoft365', 'microsoftstore', 'microsoftemail', 'microsoftstoreemail', 'microsoftrewards', 'office', 'office365', 'outlook', 'live', 'hotmail', 'msn', 'skype', 'xbox', 'sharepoint', 'sharepointonline', 'onmicrosoft', 'azure', 'bing', 'powerapps', 'github'];
 const ALIBABA = ['alibaba', 'alibaba-inc', 'alibabacloud', 'alibabagroup', 'aliyun', 'aliexpress', 'alipay', 'taobao', 'tmall', '1688'];
 const DHL = ['dhl', 'dhlparcel', 'dhlecommerce', 'dhlecs', 'dhl-news', 'dpdhl', 'deutschepost'];
-const DPD = ['dpd', 'dpdgroup', 'dpdlocal', 'dpdpredict', 'dpdlaser.co.za', 'geopost', 'chronopost', 'seur', 'brt'];
+// (and Trustpilot, which asks a parcel's recipient to rate the delivery
+//  under the courier's name)
+const DPD = ['dpd', 'dpdgroup', 'dpdlocal', 'dpdpredict', 'dpdlaser.co.za', 'geopost', 'chronopost', 'seur', 'brt', 'trustpilotmail.com'];
 const LA_POSTE = ['laposte', 'colissimo', 'chronopost', 'labanquepostale', 'notif-colissimo-laposte.info'];
 const ROYAL_MAIL = ['royalmail', 'royalmailgroup', 'parcelforce'];
 const INTUIT = ['intuit', 'quickbooks', 'turbotax', 'tsheets.com'];
@@ -126,7 +128,7 @@ const SANTANDER = ['santander', 'bancosantander', 'bancosantander-mail.es', 'san
 const MERCADO_LIBRE = ['mercadolibre', 'mercadolivre', 'mercadopago', 'mercadoenvios', 'mercadoshops'];
 const SMBC = ['smbc', 'smbc-card', 'smbcnikko', 'smbcgroup', 'smbc-comics', 'smbctb', 'smbc-fs', 'smfg', 'vpass.ne.jp'];
 const MUFG = ['mufg', 'mufgbank', 'kabu.com'];
-const RAKUTEN = ['rakuten', 'rakuten-bank', 'rakuten-card', 'rakuten-sec', 'rakutenkobo', 'kobo', 'viber', 'rebates.jp', /^rakuten-[a-z\d]+\.(?:co\.jp|net|com)$/];
+const RAKUTEN = ['rakuten', 'rakuten-bank', 'rakuten-card', 'rakuten-sec', 'rakutenkobo', 'kobo', 'viber', 'viki.com', 'rebates.jp', /^rakuten-[a-z\d]+\.(?:co\.jp|net|com)$/];
 const KDDI = ['kddi', 'au.com', 'auone.jp', 'jibunbank', 'kddi-fs', 'wowma.jp'];
 const DOCOMO = ['docomo', 'nttdocomo', 'd-card.jp', 'ntt.com', 'netbk.co.jp'];
 const SOFTBANK = ['softbank', 'ymobile'];

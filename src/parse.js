@@ -295,6 +295,28 @@ export function isDeliveryReport(mail) {
 	return String(type?.value).toLowerCase() === 'multipart/report' && String(type?.params?.['report-type']).toLowerCase() === 'delivery-status';
 }
 
+// (RFC 7489 7.2.1.1: the subject of a DMARC aggregate report, and the name
+//  of its file, "receiver!domain!begin!end" with an id after it or none)
+const REPORT_SUBJECT = /^\s*report domain:\s*\S+\s+submitter:\s*\S+\s+report-id:/i;
+// (gzip, ZIP, or XML as it starts)
+const REPORT_CONTENT = ['\u001F\u008B', 'PK', '<?xml'];
+const MAX_REPORT_TEXT = 1000;
+const REPORT_FILE = /^(?:[^!\s]+!){2}\d+!\d+(?:![^!\s]+)?\.(?:xml|xml\.gz|zip)$/i;
+
+/**
+ * Whether a message is a DMARC aggregate report (RFC 7489), a receiver's
+ * daily count of the mail it saw from a domain, by its subject and its one
+ * attachment: its name, and its content, a gzip or ZIP file or XML. One
+ * has a few lines of text at most, so a longer message is none.
+ * @param {{subject?: string, text?: string, attachments?: Array<{filename?: string, content?: Uint8Array}>}} mail - as mailparser gives it
+ * @returns {boolean}
+ */
+export function isAggregateReport(mail) {
+	const files = mail?.attachments ?? [];
+	return REPORT_SUBJECT.test(mail?.subject ?? '') && files.length === 1 && REPORT_FILE.test(String(files[0].filename))
+		&& REPORT_CONTENT.some(start => Buffer.from(files[0].content ?? '').subarray(0, 5).toString('latin1').startsWith(start)) && (mail.text ?? '').length <= MAX_REPORT_TEXT;
+}
+
 // Attached messages (see isAttachedMessage) are opened this many levels deep,
 // for at most this many attachments of theirs and this many bytes of attached
 // messages (the message's own attachments are always all read).
